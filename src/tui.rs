@@ -2,6 +2,7 @@ use std::io;
 use std::path::PathBuf;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+use deunicode::deunicode;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -84,7 +85,7 @@ impl App {
         if self.search_query.is_empty() {
             return (0..self.individuals.len()).collect();
         }
-        let query = self.search_query.to_lowercase();
+        let query = normalize_for_search(&self.search_query);
         self.individuals
             .iter()
             .enumerate()
@@ -328,6 +329,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 }
 
+fn normalize_for_search(text: &str) -> String {
+    deunicode(text).to_lowercase()
+}
+
 fn person_matches_query(person: &Individual, query: &str) -> bool {
     [
         person.given_name.as_deref(),
@@ -336,7 +341,7 @@ fn person_matches_query(person: &Individual, query: &str) -> bool {
     ]
     .into_iter()
     .flatten()
-    .any(|field| field.to_lowercase().contains(query))
+    .any(|field| normalize_for_search(field).contains(query))
 }
 
 fn render_list(frame: &mut Frame, app: &mut App) {

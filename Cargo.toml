@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 crossterm = "0.29.0"
+deunicode = "1.6.2"
 ratatui = "0.30.2"
 
 [lints.rust]

@@ -467,3 +467,25 @@ fn search_cancel_and_empty_results() {
     assert!(app.search_query.is_empty());
     assert_eq!(app.table_state.selected(), Some(0));
 }
+
+#[test]
+fn search_matches_accented_characters_using_ascii() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // "istvan" matches "István Varga" (index 6).
+    app.handle_key(KeyEvent::from(KeyCode::Char('/')));
+    for ch in ['i', 's', 't', 'v', 'a', 'n'] {
+        app.handle_key(KeyEvent::from(KeyCode::Char(ch)));
+    }
+    assert_eq!(app.filtered_indices(), vec![6]);
+
+    // "kovacs" matches "Erzsébet Kovács" (index 7).
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    app.handle_key(KeyEvent::from(KeyCode::Char('/')));
+    for ch in ['k', 'o', 'v', 'a', 'c', 's'] {
+        app.handle_key(KeyEvent::from(KeyCode::Char(ch)));
+    }
+    assert_eq!(app.filtered_indices(), vec![7]);
+}
