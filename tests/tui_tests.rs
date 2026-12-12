@@ -191,14 +191,16 @@ fn enter_opens_person_details_and_esc_returns_to_list() {
     assert!(text.contains("09 DEC 2012"));
     assert!(text.contains("Physician"));
 
-    // Scroll and ignore unknown key in detail view.
+    // Navigate relative selection and ignore unknown key in detail view.
+    assert_eq!(app.selected_relative, Some(0));
     app.handle_key(KeyEvent::from(KeyCode::Down));
-    assert_eq!(app.detail_scroll, 1);
+    assert_eq!(app.selected_relative, Some(1));
     app.handle_key(KeyEvent::from(KeyCode::Up));
-    assert_eq!(app.detail_scroll, 0);
-    app.handle_key(KeyEvent::from(KeyCode::Down));
+    assert_eq!(app.selected_relative, Some(0));
+    app.handle_key(KeyEvent::from(KeyCode::End));
+    assert_eq!(app.selected_relative, Some(1));
     app.handle_key(KeyEvent::from(KeyCode::Home));
-    assert_eq!(app.detail_scroll, 0);
+    assert_eq!(app.selected_relative, Some(0));
     app.handle_key(KeyEvent::from(KeyCode::Char('x')));
     assert_eq!(app.view_mode, ViewMode::Details);
 
@@ -211,6 +213,21 @@ fn enter_opens_person_details_and_esc_returns_to_list() {
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     app.handle_key(KeyEvent::from(KeyCode::Char('q')));
     assert!(app.should_quit);
+
+    // Person with no relatives scrolls detail_scroll on Down/Up/Home.
+    let solo = parse_gedcom("0 @I1@ INDI\n1 NAME Solo /Person/\n0 TRLR\n");
+    let mut solo_app = App::from_gedcom(solo);
+    solo_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(solo_app.selected_relative, None);
+    solo_app.handle_key(KeyEvent::from(KeyCode::Down));
+    assert_eq!(solo_app.detail_scroll, 1);
+    solo_app.handle_key(KeyEvent::from(KeyCode::Up));
+    assert_eq!(solo_app.detail_scroll, 0);
+    solo_app.handle_key(KeyEvent::from(KeyCode::Down));
+    solo_app.handle_key(KeyEvent::from(KeyCode::Home));
+    assert_eq!(solo_app.detail_scroll, 0);
+    solo_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(solo_app.view_mode, ViewMode::Details);
 }
 
 fn buffer_lines(terminal: &Terminal<TestBackend>) -> Vec<String> {
@@ -253,7 +270,7 @@ fn profile_page_shows_family_member_names() {
 
     // Verify fallbacks: given-only, surname-only, nameless, unknown individual, and empty family.
     let edge_gedcom = parse_gedcom(
-        "0 @I1@ INDI\n1 NAME /Doe/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Cher\n1 FAMS @F1@\n0 @I3@ INDI\n1 FAMS @F2@\n0 @I4@ INDI\n1 FAMC @F3@\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I99@\n0 @F2@ FAM\n1 WIFE @I3@\n0 @F3@ FAM\n1 CHIL @I4@\n0 TRLR\n",
+        "0 @I1@ INDI\n1 NAME /Doe/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Cher\n1 FAMS @F1@\n0 @I3@ INDI\n1 FAMS @F2@\n0 @I4@ INDI\n1 FAMC @F3@\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I99@\n0 @F2@ FAM\n1 WIFE @I3@\n0 @F3@ FAM\n1 HUSB @I3@\n1 CHIL @I4@\n0 TRLR\n",
     );
     let mut edge_app = App::from_gedcom(edge_gedcom);
 
@@ -284,4 +301,31 @@ fn profile_page_shows_family_member_names() {
     assert!(doe_lines.iter().any(|l| l.contains("Family (spouse):")));
     assert!(doe_lines.iter().any(|l| l.contains("  Cher")));
     assert!(doe_lines.iter().any(|l| l.contains("  @I99@")));
+
+    // Pressing Enter on selected relative ("Cher") opens Cher's profile.
+    edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(
+        edge_app.selected_individual().map(|p| p.id.as_str()),
+        Some("@I2@")
+    );
+    terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
+    let switched_lines = buffer_lines(&terminal);
+    assert!(switched_lines.iter().any(|l| l.contains("ID: @I2@")));
+    assert!(switched_lines.iter().any(|l| l.contains("  Doe")));
+
+    // Pressing Enter on an unresolved relative (@I99@) stays on the current profile.
+    edge_app.handle_key(KeyEvent::from(KeyCode::Down));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(
+        edge_app.selected_individual().map(|p| p.id.as_str()),
+        Some("@I2@")
+    );
+
+    // Select @I4@ (child of nameless @I3@) -> Family (child): @I3@
+    edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
+    edge_app.handle_key(KeyEvent::from(KeyCode::End));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
+    let child_of_nameless = buffer_lines(&terminal);
+    assert!(child_of_nameless.iter().any(|l| l.contains("  @I3@")));
 }

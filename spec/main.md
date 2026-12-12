@@ -70,9 +70,11 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * `Enter`: open the detail view for the selected person
     * `q` or `Esc`: quit the application
   * In detail view:
-    * `Down`: scroll down
-    * `Up`: scroll up
-    * `Home`: scroll to top
+    * `Down`: select next relative (or scroll down when no relatives are listed)
+    * `Up`: select previous relative (or scroll up when no relatives are listed)
+    * `Home`: select first relative and scroll to top
+    * `End`: select last relative
+    * `Enter`: open the profile of the selected relative (if present in the file)
     * `Esc`: return to the people list
     * `q`: quit the application
 

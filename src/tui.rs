@@ -35,6 +35,8 @@ pub struct App {
     pub view_mode: ViewMode,
     /// Vertical scroll offset for the detail view.
     pub detail_scroll: u16,
+    /// Selected relative index in the detail view.
+    pub selected_relative: Option<usize>,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -53,6 +55,7 @@ impl App {
             page_size: 10,
             view_mode: ViewMode::List,
             detail_scroll: 0,
+            selected_relative: None,
             should_quit: false,
         }
     }
@@ -129,8 +132,7 @@ impl App {
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
             KeyCode::Enter if self.selected_individual().is_some() => {
-                self.view_mode = ViewMode::Details;
-                self.detail_scroll = 0;
+                self.open_details();
             }
             KeyCode::Down => self.select_next(),
             KeyCode::Up => self.select_previous(),
@@ -142,17 +144,71 @@ impl App {
         }
     }
 
+    fn open_details(&mut self) {
+        self.view_mode = ViewMode::Details;
+        self.detail_scroll = 0;
+        let count = self.detail_relatives().len();
+        self.selected_relative = (count > 0).then_some(0);
+    }
+
+    fn detail_relatives(&self) -> Vec<RelativeEntry> {
+        self.selected_individual().map_or_else(Vec::new, |person| {
+            let (child, spouse) = person_relatives(person, &self.individuals, &self.families);
+            child.into_iter().chain(spouse).collect()
+        })
+    }
+
     fn handle_detail_key(&mut self, key: KeyEvent) {
+        let relatives = self.detail_relatives();
         match key.code {
             KeyCode::Esc => {
                 self.view_mode = ViewMode::List;
                 self.detail_scroll = 0;
+                self.selected_relative = None;
             }
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Down => self.detail_scroll = self.detail_scroll.saturating_add(1),
-            KeyCode::Up => self.detail_scroll = self.detail_scroll.saturating_sub(1),
-            KeyCode::Home => self.detail_scroll = 0,
+            KeyCode::Down => self.move_detail_down(relatives.len()),
+            KeyCode::Up => self.move_detail_up(relatives.len()),
+            KeyCode::Home => {
+                self.detail_scroll = 0;
+                if !relatives.is_empty() {
+                    self.selected_relative = Some(0);
+                }
+            }
+            KeyCode::End if !relatives.is_empty() => {
+                self.selected_relative = Some(relatives.len() - 1);
+            }
+            KeyCode::Enter => self.open_selected_relative(&relatives),
             _ => {}
+        }
+    }
+
+    fn move_detail_down(&mut self, relative_count: usize) {
+        if let Some(idx) = self.selected_relative
+            && relative_count > 0
+        {
+            self.selected_relative = Some((idx + 1).min(relative_count - 1));
+        } else {
+            self.detail_scroll = self.detail_scroll.saturating_add(1);
+        }
+    }
+
+    fn move_detail_up(&mut self, relative_count: usize) {
+        if let Some(idx) = self.selected_relative
+            && relative_count > 0
+        {
+            self.selected_relative = Some(idx.saturating_sub(1));
+        } else {
+            self.detail_scroll = self.detail_scroll.saturating_sub(1);
+        }
+    }
+
+    fn open_selected_relative(&mut self, relatives: &[RelativeEntry]) {
+        if let Some(entry) = self.selected_relative.and_then(|idx| relatives.get(idx))
+            && let Some(target_idx) = self.individuals.iter().position(|p| p.id == entry.id)
+        {
+            self.table_state.select(Some(target_idx));
+            self.open_details();
         }
     }
 }
@@ -243,14 +299,31 @@ fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &[Stri
     }
 }
 
-fn push_multiline_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &[String]) {
-    if !values.is_empty() {
+struct RelativeEntry {
+    id: String,
+    name: String,
+}
+
+fn push_relatives_field<'a>(
+    lines: &mut Vec<Line<'a>>,
+    label: &'a str,
+    entries: &[RelativeEntry],
+    base_index: usize,
+    selected_relative: Option<usize>,
+) {
+    if !entries.is_empty() {
         lines.push(Line::from(Span::styled(
             format!("{label}:"),
             Style::default().add_modifier(Modifier::BOLD),
         )));
-        for val in values {
-            lines.push(Line::from(Span::raw(format!("  {val}"))));
+        for (offset, entry) in entries.iter().enumerate() {
+            let is_selected = selected_relative == Some(base_index + offset);
+            let style = if is_selected {
+                Style::default().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::default()
+            };
+            lines.push(Line::from(Span::styled(format!("  {}", entry.name), style)));
         }
     }
 }
@@ -267,51 +340,76 @@ fn display_name(individuals: &[Individual], id: &str) -> String {
     }
 }
 
-fn family_member_names(
+fn family_member_entries(
     fam_id: &str,
     person_id: &str,
     individuals: &[Individual],
     families: &[Family],
-) -> Vec<String> {
+) -> Vec<RelativeEntry> {
     let Some(fam) = families.iter().find(|f| f.id == fam_id) else {
-        return vec![fam_id.to_string()];
+        return vec![RelativeEntry {
+            id: fam_id.to_string(),
+            name: fam_id.to_string(),
+        }];
     };
     let mut members = Vec::new();
     if let Some(husb) = &fam.husband
         && husb != person_id
     {
-        members.push(display_name(individuals, husb));
+        members.push(RelativeEntry {
+            id: husb.clone(),
+            name: display_name(individuals, husb),
+        });
     }
     if let Some(wife) = &fam.wife
         && wife != person_id
     {
-        members.push(display_name(individuals, wife));
+        members.push(RelativeEntry {
+            id: wife.clone(),
+            name: display_name(individuals, wife),
+        });
     }
     for child in &fam.children {
         if child != person_id {
-            members.push(display_name(individuals, child));
+            members.push(RelativeEntry {
+                id: child.clone(),
+                name: display_name(individuals, child),
+            });
         }
     }
     if members.is_empty() {
-        vec![fam_id.to_string()]
+        vec![RelativeEntry {
+            id: fam_id.to_string(),
+            name: fam_id.to_string(),
+        }]
     } else {
         members
     }
 }
 
+fn person_relatives(
+    person: &Individual,
+    individuals: &[Individual],
+    families: &[Family],
+) -> (Vec<RelativeEntry>, Vec<RelativeEntry>) {
+    let child_families = person
+        .famc
+        .iter()
+        .flat_map(|id| family_member_entries(id, &person.id, individuals, families))
+        .collect();
+    let spouse_families = person
+        .fams
+        .iter()
+        .flat_map(|id| family_member_entries(id, &person.id, individuals, families))
+        .collect();
+    (child_families, spouse_families)
+}
+
 fn render_details(frame: &mut Frame, app: &App) {
     let mut lines = Vec::new();
     if let Some(person) = app.selected_individual() {
-        let child_families: Vec<String> = person
-            .famc
-            .iter()
-            .flat_map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
-            .collect();
-        let spouse_families: Vec<String> = person
-            .fams
-            .iter()
-            .flat_map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
-            .collect();
+        let (child_families, spouse_families) =
+            person_relatives(person, &app.individuals, &app.families);
         push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
         push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
         push_optional_field(&mut lines, "Prefix", person.prefix.as_deref());
@@ -328,8 +426,20 @@ fn render_details(frame: &mut Frame, app: &App) {
         push_list_field(&mut lines, "Occupations", &person.occupations);
         push_list_field(&mut lines, "Residences", &person.residences);
         push_list_field(&mut lines, "Emails", &person.emails);
-        push_multiline_field(&mut lines, "Family (child)", &child_families);
-        push_multiline_field(&mut lines, "Family (spouse)", &spouse_families);
+        push_relatives_field(
+            &mut lines,
+            "Family (child)",
+            &child_families,
+            0,
+            app.selected_relative,
+        );
+        push_relatives_field(
+            &mut lines,
+            "Family (spouse)",
+            &spouse_families,
+            child_families.len(),
+            app.selected_relative,
+        );
         for note in &person.notes {
             push_optional_field(&mut lines, "Note", Some(note.as_str()));
         }
