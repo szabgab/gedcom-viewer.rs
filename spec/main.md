@@ -54,14 +54,16 @@ Given name / Surname / Gender / Date of birth / Date of death.
   * Exits with an error message on missing/extra arguments or unreadable files
 * TUI display (`render`):
   * List view (`ViewMode::List`):
-    * Renders a bordered `Table` titled `People`
+    * Renders a bordered `Table` titled `People` (or `The family of <NAME>` when opened from a person's `Family` header)
     * Columns: `Given name`, `Surname`, `Gender`, `Date of birth`, `Date of death`
     * Missing fields are rendered as empty strings
     * When search is active or a search query is set, renders a `Search` input bar below the table and filters rows case-insensitively and diacritic-insensitively (via `deunicode`) by `given_name`, `surname`, or `full_name`
+    * Pressing `Esc` in a family list (when no search query is set) returns to that person's detail view
   * Detail view (`ViewMode::Details`):
     * Renders a bordered `Paragraph` titled `Person Details`
     * Displays all populated fields of the selected `Individual` (`ID`, `Geni`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family`, `Note`)
     * `Family` merges `FAMC` and `FAMS` members into a single list displaying each family member's role (`Father`, `Mother`, `Sibling`, `Spouse`, `Child`), name, and list-page details (gender, birth date, death date when present) on a separate indented line resolved from `Family` records (falling back to the family ID if unavailable)
+    * Selecting the `Family` header and pressing `Enter` opens the list view filtered to that person's family members with the title `The family of <NAME>`
     * `Descendants` lists all descendants across generations (`Gen 1: <Name>`, `Gen 2: <Name>`, ...) resolved recursively from `FAMS` / `CHIL` links, and each descendant can be selected and opened with `Enter`
 * Navigation and exit (`handle_key`):
   * In list view: see [tui-list-keys.md](tui-list-keys.md) (embedded into the binary for the `h` help screen)

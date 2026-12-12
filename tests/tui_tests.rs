@@ -201,7 +201,7 @@ fn enter_opens_person_details_and_esc_returns_to_list() {
     app.handle_key(KeyEvent::from(KeyCode::Up));
     assert_eq!(app.selected_relative, Some(0));
     app.handle_key(KeyEvent::from(KeyCode::End));
-    assert_eq!(app.selected_relative, Some(1));
+    assert_eq!(app.selected_relative, Some(2));
     app.handle_key(KeyEvent::from(KeyCode::Home));
     assert_eq!(app.selected_relative, Some(0));
     app.handle_key(KeyEvent::from(KeyCode::Char('x')));
@@ -319,6 +319,7 @@ fn profile_page_shows_family_member_names() {
     assert!(doe_lines.iter().any(|l| l.contains("  Child: @I99@")));
 
     // Pressing Enter on selected relative ("Cher") opens Cher's profile.
+    edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(
         edge_app.selected_individual().map(|p| p.id.as_str()),
@@ -330,6 +331,7 @@ fn profile_page_shows_family_member_names() {
     assert!(switched_lines.iter().any(|l| l.contains("  Spouse: Doe")));
 
     // Pressing Enter on an unresolved relative (@I99@) stays on the current profile.
+    edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(
@@ -367,12 +369,14 @@ fn detail_history_tracks_visits_and_less_than_goes_back() {
     app.handle_key(KeyEvent::from(KeyCode::Char('<')));
     assert_eq!(app.table_state.selected(), Some(2));
 
-    // Enter on first relative (Father: Arthur Pendelton, index 0).
+    // Enter on first relative (Father: Arthur Pendelton, index 1 after Family header).
+    app.handle_key(KeyEvent::from(KeyCode::Down));
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(app.detail_person_idx, Some(0));
     assert_eq!(app.detail_history, vec![2]);
 
-    // Enter on Arthur's first relative (Father: Edward Pendelton, index 4).
+    // Enter on Arthur's first relative (Father: Edward Pendelton, index 1 after Family header).
+    app.handle_key(KeyEvent::from(KeyCode::Down));
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(app.detail_person_idx, Some(4));
     assert_eq!(app.detail_history, vec![2, 0]);
@@ -388,6 +392,7 @@ fn detail_history_tracks_visits_and_less_than_goes_back() {
     assert!(app.detail_history.is_empty());
 
     // Navigating forward then pressing Esc clears history.
+    app.handle_key(KeyEvent::from(KeyCode::Down));
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(app.detail_history, vec![2]);
     app.handle_key(KeyEvent::from(KeyCode::Esc));
@@ -661,4 +666,44 @@ fn pressing_h_shows_page_specific_help_and_closes() {
     app.handle_key(KeyEvent::from(KeyCode::Char('h')));
     app.handle_key(KeyEvent::from(KeyCode::Char('q')));
     assert!(app.should_quit);
+}
+
+#[test]
+fn pressing_enter_on_family_opens_family_list_view() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // Open Julian Pendelton (index 2).
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+
+    // Family header is selected by default (index 0); pressing Enter opens the family list.
+    assert_eq!(app.selected_relative, Some(0));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.view_mode, ViewMode::List);
+    assert_eq!(app.filtered_indices(), vec![0, 1, 3, 8, 11]);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    let lines = buffer_lines(&terminal);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("The family of Julian Pendelton"))
+    );
+    assert!(lines.iter().any(|l| l.contains("Arthur")));
+    assert!(lines.iter().any(|l| l.contains("Clara")));
+    assert!(lines.iter().any(|l| l.contains("Elena")));
+    assert!(lines.iter().any(|l| l.contains("Nora")));
+    assert!(lines.iter().any(|l| l.contains("Oliver")));
+    assert!(!lines.iter().any(|l| l.contains("Edward")));
+
+    // Esc returns from the family list back to Julian's profile.
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.view_mode, ViewMode::Details);
+    assert_eq!(app.detail_person_idx, Some(2));
+    assert!(app.family_filter.is_none());
 }

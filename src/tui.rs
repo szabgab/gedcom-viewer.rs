@@ -54,6 +54,10 @@ pub struct App {
     pub status_message: Option<String>,
     /// Whether the key-binding help screen is currently shown.
     pub show_help: bool,
+    /// Optional family list filter `(person_name, member_indices)` shown in list view.
+    pub family_filter: Option<(String, Vec<usize>)>,
+    /// Individual index to return to when pressing `Esc` from a family list.
+    pub family_return_idx: Option<usize>,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -80,6 +84,8 @@ impl App {
             pdf_output_dir: PathBuf::from("."),
             status_message: None,
             show_help: false,
+            family_filter: None,
+            family_return_idx: None,
             should_quit: false,
         }
     }
@@ -91,17 +97,18 @@ impl App {
         app
     }
 
-    /// Indices into `individuals` matching the current `search_query`.
+    /// Indices into `individuals` matching the current `family_filter` and `search_query`.
     pub fn filtered_indices(&self) -> Vec<usize> {
+        let base: Vec<usize> = match &self.family_filter {
+            Some((_, indices)) => indices.clone(),
+            None => (0..self.individuals.len()).collect(),
+        };
         if self.search_query.is_empty() {
-            return (0..self.individuals.len()).collect();
+            return base;
         }
         let query = normalize_for_search(&self.search_query);
-        self.individuals
-            .iter()
-            .enumerate()
-            .filter(|(_, person)| person_matches_query(person, &query))
-            .map(|(idx, _)| idx)
+        base.into_iter()
+            .filter(|&idx| person_matches_query(&self.individuals[idx], &query))
             .collect()
     }
 
@@ -197,10 +204,14 @@ impl App {
             KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Char('h') => self.show_help = true,
             KeyCode::Esc => {
-                if self.search_query.is_empty() {
-                    self.should_quit = true;
-                } else {
+                if !self.search_query.is_empty() {
                     self.clear_search();
+                } else if let Some(return_idx) = self.family_return_idx.take() {
+                    self.family_filter = None;
+                    self.detail_person_idx = Some(return_idx);
+                    self.open_details();
+                } else {
+                    self.should_quit = true;
                 }
             }
             KeyCode::Char('/') => self.search_active = true,
@@ -246,11 +257,18 @@ impl App {
         self.selected_relative = (count > 0).then_some(0);
     }
 
-    fn detail_relatives(&self) -> Vec<RelativeEntry> {
+    fn detail_relatives(&self) -> Vec<DetailTarget> {
         self.selected_individual().map_or_else(Vec::new, |person| {
-            let (child, spouse) = person_relatives(person, &self.individuals, &self.families);
+            let (mut family, spouse) = person_relatives(person, &self.individuals, &self.families);
+            family.extend(spouse);
             let descendants = collect_descendants(person, &self.individuals, &self.families);
-            child.into_iter().chain(spouse).chain(descendants).collect()
+            let mut targets = Vec::new();
+            if !family.is_empty() {
+                targets.push(DetailTarget::FamilyHeader);
+                targets.extend(family.into_iter().map(|e| DetailTarget::Person(e.id)));
+            }
+            targets.extend(descendants.into_iter().map(|e| DetailTarget::Person(e.id)));
+            targets
         })
     }
 
@@ -305,16 +323,48 @@ impl App {
         }
     }
 
-    fn open_selected_relative(&mut self, relatives: &[RelativeEntry]) {
-        if let Some(entry) = self.selected_relative.and_then(|idx| relatives.get(idx))
-            && let Some(target_idx) = self.individuals.iter().position(|p| p.id == entry.id)
-        {
-            if let Some(current_idx) = self.detail_person_idx {
-                self.detail_history.push(current_idx);
+    fn open_selected_relative(&mut self, targets: &[DetailTarget]) {
+        let Some(target) = self.selected_relative.and_then(|idx| targets.get(idx)) else {
+            return;
+        };
+        match target {
+            DetailTarget::FamilyHeader => self.open_family_list(),
+            DetailTarget::Person(id) => {
+                if let Some(target_idx) = self.individuals.iter().position(|p| &p.id == id) {
+                    if let Some(current_idx) = self.detail_person_idx {
+                        self.detail_history.push(current_idx);
+                    }
+                    self.detail_person_idx = Some(target_idx);
+                    self.open_details();
+                }
             }
-            self.detail_person_idx = Some(target_idx);
-            self.open_details();
         }
+    }
+
+    fn open_family_list(&mut self) {
+        let Some(person) = self.selected_individual() else {
+            return;
+        };
+        let (mut family, spouse) = person_relatives(person, &self.individuals, &self.families);
+        family.extend(spouse);
+        let mut indices = Vec::new();
+        for entry in &family {
+            if let Some(idx) = self.individuals.iter().position(|p| p.id == entry.id)
+                && !indices.contains(&idx)
+            {
+                indices.push(idx);
+            }
+        }
+        let name = display_person_name(person);
+        self.family_return_idx = self.detail_person_idx;
+        self.family_filter = Some((name, indices));
+        self.view_mode = ViewMode::List;
+        self.detail_scroll = 0;
+        self.selected_relative = None;
+        self.status_message = None;
+        self.search_active = false;
+        self.search_query.clear();
+        self.reset_selection_for_filter();
     }
 
     fn go_back_in_history(&mut self) {
@@ -469,9 +519,14 @@ fn render_list(frame: &mut Frame, app: &mut App) {
         Constraint::Percentage(23),
     ];
 
+    let title = match &app.family_filter {
+        Some((name, _)) => format!("The family of {name}"),
+        None => "People".to_string(),
+    };
+
     let table = Table::new(rows, widths)
         .header(header)
-        .block(Block::bordered().title("People"))
+        .block(Block::bordered().title(title))
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
 
     frame.render_stateful_widget(table, table_area, &mut app.table_state);
@@ -484,20 +539,47 @@ fn render_list(frame: &mut Frame, app: &mut App) {
     }
 }
 
+enum DetailTarget {
+    FamilyHeader,
+    Person(String),
+}
+
 struct RelativeEntry {
     id: String,
     name: String,
 }
 
-fn display_name(individuals: &[Individual], id: &str) -> String {
-    let Some(person) = individuals.iter().find(|indi| indi.id == id) else {
-        return id.to_string();
-    };
+fn display_person_name(person: &Individual) -> String {
     match (&person.given_name, &person.surname) {
         (Some(given), Some(surname)) => format!("{given} {surname}"),
         (Some(given), None) => given.clone(),
         (None, Some(surname)) => surname.clone(),
-        (None, None) => person.full_name.clone().unwrap_or_else(|| id.to_string()),
+        (None, None) => person
+            .full_name
+            .clone()
+            .unwrap_or_else(|| person.id.clone()),
+    }
+}
+
+fn display_member_summary(individuals: &[Individual], id: &str) -> String {
+    let Some(person) = individuals.iter().find(|indi| indi.id == id) else {
+        return id.to_string();
+    };
+    let name = display_person_name(person);
+    let mut details = Vec::new();
+    if let Some(gender) = &person.gender {
+        details.push(gender.clone());
+    }
+    if let Some(birth) = &person.birth_date {
+        details.push(format!("b. {birth}"));
+    }
+    if let Some(death) = &person.death_date {
+        details.push(format!("d. {death}"));
+    }
+    if details.is_empty() {
+        name
+    } else {
+        format!("{name} ({})", details.join(", "))
     }
 }
 
@@ -525,7 +607,7 @@ fn family_member_entries(
     {
         members.push(RelativeEntry {
             id: husb.clone(),
-            name: format!("{husb_role}: {}", display_name(individuals, husb)),
+            name: format!("{husb_role}: {}", display_member_summary(individuals, husb)),
         });
     }
     if let Some(wife) = &fam.wife
@@ -533,14 +615,17 @@ fn family_member_entries(
     {
         members.push(RelativeEntry {
             id: wife.clone(),
-            name: format!("{wife_role}: {}", display_name(individuals, wife)),
+            name: format!("{wife_role}: {}", display_member_summary(individuals, wife)),
         });
     }
     for child in &fam.children {
         if child != person_id {
             members.push(RelativeEntry {
                 id: child.clone(),
-                name: format!("{child_role}: {}", display_name(individuals, child)),
+                name: format!(
+                    "{child_role}: {}",
+                    display_member_summary(individuals, child)
+                ),
             });
         }
     }
@@ -592,7 +677,11 @@ fn collect_descendants(
                 }
                 descendants.push(RelativeEntry {
                     id: child_id.clone(),
-                    name: format!("Gen {}: {}", depth + 1, display_name(individuals, child_id)),
+                    name: format!(
+                        "Gen {}: {}",
+                        depth + 1,
+                        display_member_summary(individuals, child_id)
+                    ),
                 });
                 if let Some(child) = individuals.iter().find(|indi| &indi.id == child_id) {
                     queue.push_back((child, depth + 1));
@@ -605,16 +694,25 @@ fn collect_descendants(
 }
 
 enum DetailRow {
-    Field { label: &'static str, value: String },
-    SectionHeader(&'static str),
-    Relative { name: String, index: usize },
+    Field {
+        label: &'static str,
+        value: String,
+    },
+    SectionHeader {
+        header: &'static str,
+        select_index: Option<usize>,
+    },
+    Relative {
+        name: String,
+        index: usize,
+    },
 }
 
 impl DetailRow {
     fn to_plain_text(&self) -> String {
         match self {
             Self::Field { label, value } => format!("{label}: {value}"),
-            Self::SectionHeader(header) => format!("{header}:"),
+            Self::SectionHeader { header, .. } => format!("{header}:"),
             Self::Relative { name, .. } => format!("  {name}"),
         }
     }
@@ -639,10 +737,14 @@ fn push_relatives_rows(
     rows: &mut Vec<DetailRow>,
     header: &'static str,
     entries: &[RelativeEntry],
+    header_select_index: Option<usize>,
     base_index: usize,
 ) {
     if !entries.is_empty() {
-        rows.push(DetailRow::SectionHeader(header));
+        rows.push(DetailRow::SectionHeader {
+            header,
+            select_index: header_select_index,
+        });
         for (offset, entry) in entries.iter().enumerate() {
             rows.push(DetailRow::Relative {
                 name: entry.name.clone(),
@@ -692,8 +794,19 @@ fn build_detail_rows(
     push_list_row(&mut rows, "Occupations", &person.occupations);
     push_list_row(&mut rows, "Residences", &person.residences);
     push_list_row(&mut rows, "Emails", &person.emails);
-    push_relatives_rows(&mut rows, "Family", &family_members, 0);
-    push_relatives_rows(&mut rows, "Descendants", &descendants, family_members.len());
+    push_relatives_rows(&mut rows, "Family", &family_members, Some(0), 1);
+    let descendants_base = if family_members.is_empty() {
+        0
+    } else {
+        1 + family_members.len()
+    };
+    push_relatives_rows(
+        &mut rows,
+        "Descendants",
+        &descendants,
+        None,
+        descendants_base,
+    );
     for note in &person.notes {
         push_optional_row(&mut rows, "Note", Some(note.clone()));
     }
@@ -715,11 +828,15 @@ fn render_details(frame: &mut Frame, app: &App) {
                         Span::raw(value),
                     ]));
                 }
-                DetailRow::SectionHeader(header) => {
-                    lines.push(Line::from(Span::styled(
-                        format!("{header}:"),
-                        Style::default().add_modifier(Modifier::BOLD),
-                    )));
+                DetailRow::SectionHeader {
+                    header,
+                    select_index,
+                } => {
+                    let mut style = Style::default().add_modifier(Modifier::BOLD);
+                    if select_index.is_some() && app.selected_relative == select_index {
+                        style = style.add_modifier(Modifier::REVERSED);
+                    }
+                    lines.push(Line::from(Span::styled(format!("{header}:"), style)));
                 }
                 DetailRow::Relative { name, index } => {
                     let style = if app.selected_relative == Some(index) {
