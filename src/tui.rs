@@ -52,6 +52,8 @@ pub struct App {
     pub pdf_output_dir: PathBuf,
     /// Optional status message shown in the detail view.
     pub status_message: Option<String>,
+    /// Whether the key-binding help screen is currently shown.
+    pub show_help: bool,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -77,6 +79,7 @@ impl App {
             search_query: String::new(),
             pdf_output_dir: PathBuf::from("."),
             status_message: None,
+            show_help: false,
             should_quit: false,
         }
     }
@@ -178,6 +181,10 @@ impl App {
 
     /// Processes a key press event.
     pub fn handle_key(&mut self, key: KeyEvent) {
+        if self.show_help {
+            self.handle_help_key(key);
+            return;
+        }
         if self.view_mode == ViewMode::Details {
             self.handle_detail_key(key);
             return;
@@ -188,6 +195,7 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('h') => self.show_help = true,
             KeyCode::Esc => {
                 if self.search_query.is_empty() {
                     self.should_quit = true;
@@ -258,6 +266,7 @@ impl App {
                 self.status_message = None;
             }
             KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('h') => self.show_help = true,
             KeyCode::Char('<') => self.go_back_in_history(),
             KeyCode::Char('p') => self.export_current_person_pdf(),
             KeyCode::Down => self.move_detail_down(relatives.len()),
@@ -328,6 +337,14 @@ impl App {
             Err(e) => self.status_message = Some(format!("PDF error: {e}")),
         }
     }
+
+    fn handle_help_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Esc | KeyCode::Char('h') | KeyCode::Enter => self.show_help = false,
+            _ => {}
+        }
+    }
 }
 
 /// Parses the GEDCOM file path from command-line arguments.
@@ -349,10 +366,52 @@ where
 
 /// Renders the active TUI view to the given Ratatui frame.
 pub fn render(frame: &mut Frame, app: &mut App) {
+    if app.show_help {
+        render_help(frame, app.view_mode);
+        return;
+    }
     match app.view_mode {
         ViewMode::List => render_list(frame, app),
         ViewMode::Details => render_details(frame, app),
     }
+}
+
+const LIST_KEYS_HELP: &str = include_str!("../spec/tui-list-keys.md");
+const PERSON_KEYS_HELP: &str = include_str!("../spec/tui-person-keys.md");
+
+fn help_content(view_mode: ViewMode) -> (&'static str, &'static str) {
+    match view_mode {
+        ViewMode::List => ("Help - People List", LIST_KEYS_HELP),
+        ViewMode::Details => ("Help - Person Details", PERSON_KEYS_HELP),
+    }
+}
+
+fn format_help_line(raw: &str) -> Line<'static> {
+    let cleaned = raw.trim().trim_start_matches("* ").replace('`', "");
+    let (key, desc) = cleaned.split_once(": ").unwrap_or((cleaned.as_str(), ""));
+    Line::from(vec![
+        Span::styled(
+            format!("{key:<18} "),
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(desc.to_string()),
+    ])
+}
+
+fn render_help(frame: &mut Frame, view_mode: ViewMode) {
+    let (title, content) = help_content(view_mode);
+    let mut lines: Vec<Line<'static>> = content
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(format_help_line)
+        .collect();
+    lines.push(Line::raw(""));
+    lines.push(Line::raw("Press h, Esc, or Enter to close help."));
+
+    let paragraph = Paragraph::new(lines)
+        .block(Block::bordered().title(title))
+        .wrap(Wrap { trim: false });
+    frame.render_widget(paragraph, frame.area());
 }
 
 fn normalize_for_search(text: &str) -> String {

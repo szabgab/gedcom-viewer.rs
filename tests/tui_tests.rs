@@ -618,3 +618,46 @@ fn pressing_p_on_person_page_generates_pdf_file() {
 
     let _ = std::fs::remove_dir_all(&out_dir);
 }
+
+#[test]
+fn pressing_h_shows_page_specific_help_and_closes() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    // Help on List page.
+    app.handle_key(KeyEvent::from(KeyCode::Char('h')));
+    assert!(app.show_help);
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    let list_help = buffer_text(&terminal);
+    assert!(list_help.contains("Help - People List"));
+    assert!(list_help.contains("Search people by name"));
+
+    // Unhandled key in help keeps help open; 'h' closes it.
+    app.handle_key(KeyEvent::from(KeyCode::Char('x')));
+    assert!(app.show_help);
+    app.handle_key(KeyEvent::from(KeyCode::Char('h')));
+    assert!(!app.show_help);
+
+    // Help on Details page.
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    app.handle_key(KeyEvent::from(KeyCode::Char('h')));
+    assert!(app.show_help);
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    let detail_help = buffer_text(&terminal);
+    assert!(detail_help.contains("Help - Person Details"));
+    assert!(detail_help.contains("Export the person's details to a PDF file"));
+    assert!(detail_help.contains("Go back to the previously viewed person"));
+
+    // Esc closes help back to Details; 'q' in help quits.
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert!(!app.show_help);
+    assert_eq!(app.view_mode, ViewMode::Details);
+
+    app.handle_key(KeyEvent::from(KeyCode::Char('h')));
+    app.handle_key(KeyEvent::from(KeyCode::Char('q')));
+    assert!(app.should_quit);
+}

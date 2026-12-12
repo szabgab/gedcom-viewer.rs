@@ -64,30 +64,14 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * `Family (child)` and `Family (spouse)` display each family member's role (`Father`, `Mother`, `Sibling`, `Spouse`, `Child`) and name on a separate indented line resolved from `Family` records (falling back to the family ID if unavailable)
     * `Descendants` lists all descendants across generations (`Gen 1: <Name>`, `Gen 2: <Name>`, ...) resolved recursively from `FAMS` / `CHIL` links, and each descendant can be selected and opened with `Enter`
 * Navigation and exit (`handle_key`):
-  * In list view:
-    * `Down`: select next person
-    * `Up`: select previous person
-    * `PageDown`: move selection down by one page of visible rows
-    * `PageUp`: move selection up by one page of visible rows
-    * `Home`: select the first person
-    * `End`: select the last person
-    * `/`: activate name search mode on the people list
-    * `Enter`: open the detail view for the selected person
-    * `q`: quit the application
-    * `Esc`: clear active search filter, or quit the application if no filter is set
+  * In list view: see [tui-list-keys.md](tui-list-keys.md) (embedded into the binary for the `h` help screen)
   * In search input mode:
     * Typing characters appends to the search query and updates the filtered list
     * `Backspace`: remove the last character from the search query
     * `Enter`: confirm the filter and return to list navigation
     * `Esc`: clear the search query and exit search mode
-  * In detail view:
-    * `Down`: select next relative (or scroll down when no relatives are listed)
-    * `Up`: select previous relative (or scroll up when no relatives are listed)
-    * `Home`: select first relative and scroll to top
-    * `End`: select last relative
-    * `Enter`: open the profile of the selected relative (if present in the file) and push the current person onto the visit history
-    * `p`: export the displayed information of the current person to a PDF file (`<id>.pdf` in `pdf_output_dir`, defaulting to `.`)
-    * `<`: return to the previously viewed person from the visit history
-    * `Esc`: return to the people list and clear visit history
+  * In detail view: see [tui-person-keys.md](tui-person-keys.md) (embedded into the binary for the `h` help screen)
+  * In help screen (`show_help`):
+    * `h`, `Esc`, or `Enter`: close the help screen
     * `q`: quit the application
 
