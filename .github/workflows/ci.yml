@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+#  schedule:
+#    - cron: '0 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+#    container:
+#      image: szabgab/rust:latest
+#      options: --user ubuntu
+    steps:
+      - uses: actions/checkout@v6
+
+#      - name: Update rust
+#        if: ${{ github.event_name != 'pull_request' }}
+#        run: |
+#            rustup update
+
+      - name: Compile application
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+            rustc --version
+            cargo --version
+            cargo build
+            cargo test
+
+      - name: Run cargo fmt --check
+        run: cargo fmt --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D clippy::cognitive_complexity -D warnings
+
+      - name: Install cargo-tarpaulin
+        run: cargo install cargo-tarpaulin --locked
+
+      - name: Run test coverage
+        run: cargo tarpaulin --engine llvm --all-targets --fail-under 100.0 --out Stdout
+
+
