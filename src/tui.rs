@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::{Frame, Terminal, backend::Backend};
 
 use crate::gedcom::{Family, GedcomData, Individual};
+use crate::pdf;
 
 /// Active screen in the TUI.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,10 @@ pub struct App {
     pub search_active: bool,
     /// Current search query filtering the people list by name.
     pub search_query: String,
+    /// Directory where generated person PDF files are saved.
+    pub pdf_output_dir: PathBuf,
+    /// Optional status message shown in the detail view.
+    pub status_message: Option<String>,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -70,6 +75,8 @@ impl App {
             detail_history: Vec::new(),
             search_active: false,
             search_query: String::new(),
+            pdf_output_dir: PathBuf::from("."),
+            status_message: None,
             should_quit: false,
         }
     }
@@ -226,6 +233,7 @@ impl App {
     fn open_details(&mut self) {
         self.view_mode = ViewMode::Details;
         self.detail_scroll = 0;
+        self.status_message = None;
         let count = self.detail_relatives().len();
         self.selected_relative = (count > 0).then_some(0);
     }
@@ -247,9 +255,11 @@ impl App {
                 self.selected_relative = None;
                 self.detail_person_idx = None;
                 self.detail_history.clear();
+                self.status_message = None;
             }
             KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Char('<') => self.go_back_in_history(),
+            KeyCode::Char('p') => self.export_current_person_pdf(),
             KeyCode::Down => self.move_detail_down(relatives.len()),
             KeyCode::Up => self.move_detail_up(relatives.len()),
             KeyCode::Home => {
@@ -302,6 +312,20 @@ impl App {
         if let Some(prev_idx) = self.detail_history.pop() {
             self.detail_person_idx = Some(prev_idx);
             self.open_details();
+        }
+    }
+
+    fn export_current_person_pdf(&mut self) {
+        let Some(person) = self.selected_individual() else {
+            return;
+        };
+        let filename = person_pdf_filename(person);
+        let path = self.pdf_output_dir.join(filename);
+        let rows = build_detail_rows(person, &self.individuals, &self.families);
+        let text_lines: Vec<String> = rows.iter().map(DetailRow::to_plain_text).collect();
+        match pdf::write_lines_pdf(&path, &text_lines) {
+            Ok(()) => self.status_message = Some(format!("Saved PDF: {}", path.display())),
+            Err(e) => self.status_message = Some(format!("PDF error: {e}")),
         }
     }
 }
@@ -401,57 +425,9 @@ fn render_list(frame: &mut Frame, app: &mut App) {
     }
 }
 
-fn push_optional_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, value: Option<&str>) {
-    if let Some(val) = value {
-        lines.push(Line::from(vec![
-            Span::styled(
-                format!("{label}: "),
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(val.to_string()),
-        ]));
-    }
-}
-
-fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &[String]) {
-    if !values.is_empty() {
-        lines.push(Line::from(vec![
-            Span::styled(
-                format!("{label}: "),
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(values.join(", ")),
-        ]));
-    }
-}
-
 struct RelativeEntry {
     id: String,
     name: String,
-}
-
-fn push_relatives_field<'a>(
-    lines: &mut Vec<Line<'a>>,
-    label: &'a str,
-    entries: &[RelativeEntry],
-    base_index: usize,
-    selected_relative: Option<usize>,
-) {
-    if !entries.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("{label}:"),
-            Style::default().add_modifier(Modifier::BOLD),
-        )));
-        for (offset, entry) in entries.iter().enumerate() {
-            let is_selected = selected_relative == Some(base_index + offset);
-            let style = if is_selected {
-                Style::default().add_modifier(Modifier::REVERSED)
-            } else {
-                Style::default()
-            };
-            lines.push(Line::from(Span::styled(format!("  {}", entry.name), style)));
-        }
-    }
 }
 
 fn display_name(individuals: &[Individual], id: &str) -> String {
@@ -569,57 +545,152 @@ fn collect_descendants(
     descendants
 }
 
+enum DetailRow {
+    Field { label: &'static str, value: String },
+    SectionHeader(&'static str),
+    Relative { name: String, index: usize },
+}
+
+impl DetailRow {
+    fn to_plain_text(&self) -> String {
+        match self {
+            Self::Field { label, value } => format!("{label}: {value}"),
+            Self::SectionHeader(header) => format!("{header}:"),
+            Self::Relative { name, .. } => format!("  {name}"),
+        }
+    }
+}
+
+fn push_optional_row(rows: &mut Vec<DetailRow>, label: &'static str, value: Option<String>) {
+    if let Some(value) = value {
+        rows.push(DetailRow::Field { label, value });
+    }
+}
+
+fn push_list_row(rows: &mut Vec<DetailRow>, label: &'static str, values: &[String]) {
+    if !values.is_empty() {
+        rows.push(DetailRow::Field {
+            label,
+            value: values.join(", "),
+        });
+    }
+}
+
+fn push_relatives_rows(
+    rows: &mut Vec<DetailRow>,
+    header: &'static str,
+    entries: &[RelativeEntry],
+    base_index: usize,
+) {
+    if !entries.is_empty() {
+        rows.push(DetailRow::SectionHeader(header));
+        for (offset, entry) in entries.iter().enumerate() {
+            rows.push(DetailRow::Relative {
+                name: entry.name.clone(),
+                index: base_index + offset,
+            });
+        }
+    }
+}
+
+fn person_pdf_filename(person: &Individual) -> String {
+    let clean_id: String = person
+        .id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let base = if clean_id.is_empty() {
+        "person".to_string()
+    } else {
+        clean_id
+    };
+    format!("{base}.pdf")
+}
+
+fn build_detail_rows(
+    person: &Individual,
+    individuals: &[Individual],
+    families: &[Family],
+) -> Vec<DetailRow> {
+    let mut rows = Vec::new();
+    let (child_families, spouse_families) = person_relatives(person, individuals, families);
+    let descendants = collect_descendants(person, individuals, families);
+    push_optional_row(&mut rows, "ID", Some(person.id.clone()));
+    push_optional_row(&mut rows, "Geni", person.geni_url());
+    push_optional_row(&mut rows, "Full name", person.full_name.clone());
+    push_optional_row(&mut rows, "Prefix", person.prefix.clone());
+    push_optional_row(&mut rows, "Given name", person.given_name.clone());
+    push_optional_row(&mut rows, "Surname", person.surname.clone());
+    push_optional_row(&mut rows, "Married name", person.married_name.clone());
+    push_optional_row(&mut rows, "Nickname", person.nickname.clone());
+    push_optional_row(&mut rows, "Gender", person.gender.clone());
+    push_optional_row(&mut rows, "Birth date", person.birth_date.clone());
+    push_optional_row(&mut rows, "Birth place", person.birth_place.clone());
+    push_optional_row(&mut rows, "Death date", person.death_date.clone());
+    push_optional_row(&mut rows, "Death place", person.death_place.clone());
+    push_optional_row(&mut rows, "Burial date", person.burial_date.clone());
+    push_list_row(&mut rows, "Occupations", &person.occupations);
+    push_list_row(&mut rows, "Residences", &person.residences);
+    push_list_row(&mut rows, "Emails", &person.emails);
+    push_relatives_rows(&mut rows, "Family (child)", &child_families, 0);
+    push_relatives_rows(
+        &mut rows,
+        "Family (spouse)",
+        &spouse_families,
+        child_families.len(),
+    );
+    push_relatives_rows(
+        &mut rows,
+        "Descendants",
+        &descendants,
+        child_families.len() + spouse_families.len(),
+    );
+    for note in &person.notes {
+        push_optional_row(&mut rows, "Note", Some(note.clone()));
+    }
+    rows
+}
+
 fn render_details(frame: &mut Frame, app: &App) {
     let mut lines = Vec::new();
     if let Some(person) = app.selected_individual() {
-        let (child_families, spouse_families) =
-            person_relatives(person, &app.individuals, &app.families);
-        let descendants = collect_descendants(person, &app.individuals, &app.families);
-        push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
-        push_optional_field(&mut lines, "Geni", person.geni_url().as_deref());
-        push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
-        push_optional_field(&mut lines, "Prefix", person.prefix.as_deref());
-        push_optional_field(&mut lines, "Given name", person.given_name.as_deref());
-        push_optional_field(&mut lines, "Surname", person.surname.as_deref());
-        push_optional_field(&mut lines, "Married name", person.married_name.as_deref());
-        push_optional_field(&mut lines, "Nickname", person.nickname.as_deref());
-        push_optional_field(&mut lines, "Gender", person.gender.as_deref());
-        push_optional_field(&mut lines, "Birth date", person.birth_date.as_deref());
-        push_optional_field(&mut lines, "Birth place", person.birth_place.as_deref());
-        push_optional_field(&mut lines, "Death date", person.death_date.as_deref());
-        push_optional_field(&mut lines, "Death place", person.death_place.as_deref());
-        push_optional_field(&mut lines, "Burial date", person.burial_date.as_deref());
-        push_list_field(&mut lines, "Occupations", &person.occupations);
-        push_list_field(&mut lines, "Residences", &person.residences);
-        push_list_field(&mut lines, "Emails", &person.emails);
-        push_relatives_field(
-            &mut lines,
-            "Family (child)",
-            &child_families,
-            0,
-            app.selected_relative,
-        );
-        push_relatives_field(
-            &mut lines,
-            "Family (spouse)",
-            &spouse_families,
-            child_families.len(),
-            app.selected_relative,
-        );
-        push_relatives_field(
-            &mut lines,
-            "Descendants",
-            &descendants,
-            child_families.len() + spouse_families.len(),
-            app.selected_relative,
-        );
-        for note in &person.notes {
-            push_optional_field(&mut lines, "Note", Some(note.as_str()));
+        let rows = build_detail_rows(person, &app.individuals, &app.families);
+        for row in rows {
+            match row {
+                DetailRow::Field { label, value } => {
+                    lines.push(Line::from(vec![
+                        Span::styled(
+                            format!("{label}: "),
+                            Style::default().add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw(value),
+                    ]));
+                }
+                DetailRow::SectionHeader(header) => {
+                    lines.push(Line::from(Span::styled(
+                        format!("{header}:"),
+                        Style::default().add_modifier(Modifier::BOLD),
+                    )));
+                }
+                DetailRow::Relative { name, index } => {
+                    let style = if app.selected_relative == Some(index) {
+                        Style::default().add_modifier(Modifier::REVERSED)
+                    } else {
+                        Style::default()
+                    };
+                    lines.push(Line::from(Span::styled(format!("  {name}"), style)));
+                }
+            }
         }
     }
 
+    let title = match &app.status_message {
+        Some(status) => format!("Person Details - {status}"),
+        None => "Person Details".to_string(),
+    };
+
     let paragraph = Paragraph::new(lines)
-        .block(Block::bordered().title("Person Details"))
+        .block(Block::bordered().title(title))
         .wrap(Wrap { trim: false })
         .scroll((app.detail_scroll, 0));
 

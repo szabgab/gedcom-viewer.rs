@@ -559,3 +559,62 @@ fn profile_page_lists_all_descendants_across_generations() {
     );
     assert!(!cyclic_lines.iter().any(|l| l.contains("Gen 2:")));
 }
+
+#[test]
+fn pressing_p_on_person_page_generates_pdf_file() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    let out_dir = std::env::temp_dir().join("gedcom_viewer_tui_pdf_test");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    app.pdf_output_dir = out_dir.clone();
+
+    // Open Edward Pendelton (index 4).
+    for _ in 0..4 {
+        app.handle_key(KeyEvent::from(KeyCode::Down));
+    }
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    app.handle_key(KeyEvent::from(KeyCode::Char('p')));
+
+    let expected_pdf = out_dir.join("I1000000000000000005.pdf");
+    assert!(expected_pdf.exists());
+    let pdf_text = String::from_utf8(std::fs::read(&expected_pdf).unwrap()).unwrap();
+    assert!(pdf_text.starts_with("%PDF-1.4\n"));
+    assert!(pdf_text.contains("Full name: Edward /Pendelton/"));
+    assert!(pdf_text.contains("Given name: Edward"));
+    assert!(pdf_text.contains("https://www.geni.com/people/Edward-Pendelton/1000000000000000005"));
+    assert!(pdf_text.contains("Physician"));
+
+    let backend = TestBackend::new(120, 30);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    let lines = buffer_lines(&terminal);
+    assert!(lines.iter().any(|l| l.contains("Saved PDF:")));
+
+    // Error path when output directory does not exist.
+    app.pdf_output_dir = out_dir.join("nonexistent_subdir");
+    app.handle_key(KeyEvent::from(KeyCode::Char('p')));
+    assert!(
+        app.status_message
+            .as_deref()
+            .is_some_and(|msg| msg.starts_with("PDF error:"))
+    );
+
+    // Fallback filename when ID has no alphanumeric characters, and no-op when no person selected.
+    let mut weird = App::new(vec![gedcom_viewer::gedcom::Individual {
+        id: "@@@".to_string(),
+        ..Default::default()
+    }]);
+    weird.pdf_output_dir = out_dir.clone();
+    weird.handle_key(KeyEvent::from(KeyCode::Enter));
+    weird.handle_key(KeyEvent::from(KeyCode::Char('p')));
+    assert!(out_dir.join("person.pdf").exists());
+
+    weird.detail_person_idx = None;
+    weird.status_message = None;
+    weird.handle_key(KeyEvent::from(KeyCode::Char('p')));
+    assert_eq!(weird.status_message, None);
+
+    let _ = std::fs::remove_dir_all(&out_dir);
+}

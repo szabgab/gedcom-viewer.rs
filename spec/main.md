@@ -86,6 +86,7 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * `Home`: select first relative and scroll to top
     * `End`: select last relative
     * `Enter`: open the profile of the selected relative (if present in the file) and push the current person onto the visit history
+    * `p`: export the displayed information of the current person to a PDF file (`<id>.pdf` in `pdf_output_dir`, defaulting to `.`)
     * `<`: return to the previously viewed person from the visit history
     * `Esc`: return to the people list and clear visit history
     * `q`: quit the application
