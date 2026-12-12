@@ -4,10 +4,21 @@ use std::path::PathBuf;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Constraint;
 use ratatui::style::{Modifier, Style};
-use ratatui::widgets::{Block, Cell, Row, Table, TableState};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::{Frame, Terminal, backend::Backend};
 
 use crate::gedcom::Individual;
+
+/// Active screen in the TUI.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    /// Table listing all people.
+    #[default]
+    List,
+    /// Detail view for the selected person.
+    Details,
+}
 
 /// Application state for the genealogy TUI.
 #[derive(Debug)]
@@ -18,6 +29,10 @@ pub struct App {
     pub table_state: TableState,
     /// Number of visible data rows used for `PageUp` and `PageDown`.
     pub page_size: usize,
+    /// Current active view mode.
+    pub view_mode: ViewMode,
+    /// Vertical scroll offset for the detail view.
+    pub detail_scroll: u16,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -33,8 +48,17 @@ impl App {
             individuals,
             table_state,
             page_size: 10,
+            view_mode: ViewMode::List,
+            detail_scroll: 0,
             should_quit: false,
         }
+    }
+
+    /// Returns the currently selected individual, if any.
+    pub fn selected_individual(&self) -> Option<&Individual> {
+        self.table_state
+            .selected()
+            .and_then(|i| self.individuals.get(i))
     }
 
     /// Moves the selection to the next individual, clamping at the end.
@@ -88,14 +112,36 @@ impl App {
 
     /// Processes a key press event.
     pub fn handle_key(&mut self, key: KeyEvent) {
+        if self.view_mode == ViewMode::Details {
+            self.handle_detail_key(key);
+            return;
+        }
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
+            KeyCode::Enter if self.selected_individual().is_some() => {
+                self.view_mode = ViewMode::Details;
+                self.detail_scroll = 0;
+            }
             KeyCode::Down => self.select_next(),
             KeyCode::Up => self.select_previous(),
             KeyCode::PageDown => self.select_page_down(),
             KeyCode::PageUp => self.select_page_up(),
             KeyCode::Home => self.select_first(),
             KeyCode::End => self.select_last(),
+            _ => {}
+        }
+    }
+
+    fn handle_detail_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.view_mode = ViewMode::List;
+                self.detail_scroll = 0;
+            }
+            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Down => self.detail_scroll = self.detail_scroll.saturating_add(1),
+            KeyCode::Up => self.detail_scroll = self.detail_scroll.saturating_sub(1),
+            KeyCode::Home => self.detail_scroll = 0,
             _ => {}
         }
     }
@@ -118,8 +164,15 @@ where
     Ok(PathBuf::from(path))
 }
 
-/// Renders the people table to the given Ratatui frame.
+/// Renders the active TUI view to the given Ratatui frame.
 pub fn render(frame: &mut Frame, app: &mut App) {
+    match app.view_mode {
+        ViewMode::List => render_list(frame, app),
+        ViewMode::Details => render_details(frame, app),
+    }
+}
+
+fn render_list(frame: &mut Frame, app: &mut App) {
     app.page_size = frame.area().height.saturating_sub(3).max(1) as usize;
     let header = Row::new([
         "Given name",
@@ -154,6 +207,64 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
 
     frame.render_stateful_widget(table, frame.area(), &mut app.table_state);
+}
+
+fn push_optional_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, value: Option<&'a str>) {
+    if let Some(val) = value {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{label}: "),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(val),
+        ]));
+    }
+}
+
+fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &'a [String]) {
+    if !values.is_empty() {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{label}: "),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(values.join(", ")),
+        ]));
+    }
+}
+
+fn render_details(frame: &mut Frame, app: &App) {
+    let mut lines = Vec::new();
+    if let Some(person) = app.selected_individual() {
+        push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
+        push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
+        push_optional_field(&mut lines, "Prefix", person.prefix.as_deref());
+        push_optional_field(&mut lines, "Given name", person.given_name.as_deref());
+        push_optional_field(&mut lines, "Surname", person.surname.as_deref());
+        push_optional_field(&mut lines, "Married name", person.married_name.as_deref());
+        push_optional_field(&mut lines, "Nickname", person.nickname.as_deref());
+        push_optional_field(&mut lines, "Gender", person.gender.as_deref());
+        push_optional_field(&mut lines, "Birth date", person.birth_date.as_deref());
+        push_optional_field(&mut lines, "Birth place", person.birth_place.as_deref());
+        push_optional_field(&mut lines, "Death date", person.death_date.as_deref());
+        push_optional_field(&mut lines, "Death place", person.death_place.as_deref());
+        push_optional_field(&mut lines, "Burial date", person.burial_date.as_deref());
+        push_list_field(&mut lines, "Occupations", &person.occupations);
+        push_list_field(&mut lines, "Residences", &person.residences);
+        push_list_field(&mut lines, "Emails", &person.emails);
+        push_list_field(&mut lines, "Family (child)", &person.famc);
+        push_list_field(&mut lines, "Family (spouse)", &person.fams);
+        for note in &person.notes {
+            push_optional_field(&mut lines, "Note", Some(note.as_str()));
+        }
+    }
+
+    let paragraph = Paragraph::new(lines)
+        .block(Block::bordered().title("Person Details"))
+        .wrap(Wrap { trim: false })
+        .scroll((app.detail_scroll, 0));
+
+    frame.render_widget(paragraph, frame.area());
 }
 
 /// Runs the TUI draw and event loop until `app.should_quit` becomes `true`.

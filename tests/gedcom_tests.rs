@@ -113,3 +113,66 @@ fn returns_error_for_missing_file() {
     let err = read_gedcom_file("tests/data/does-not-exist.ged");
     assert!(err.is_err());
 }
+
+#[test]
+fn parses_detailed_individual_fields() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+
+    let arthur = &data.individuals[0];
+    assert_eq!(arthur.married_name.as_deref(), Some("Pendelton"));
+    assert_eq!(
+        arthur.birth_place.as_deref(),
+        Some("Bristol, United Kingdom")
+    );
+    assert_eq!(arthur.occupations, vec!["Software Architect"]);
+    assert_eq!(arthur.residences, vec!["Bristol"]);
+    assert_eq!(arthur.emails, vec!["arthur.pendelton@example.org"]);
+
+    let julian = &data.individuals[2];
+    assert_eq!(julian.nickname.as_deref(), Some("Jules"));
+
+    let edward = &data.individuals[4];
+    assert_eq!(edward.prefix.as_deref(), Some("Dr."));
+    assert_eq!(
+        edward.birth_place.as_deref(),
+        Some("Bath, Somerset, United Kingdom")
+    );
+    assert_eq!(
+        edward.death_place.as_deref(),
+        Some("Bristol, United Kingdom")
+    );
+    assert_eq!(edward.burial_date.as_deref(), Some("09 DEC 2012"));
+    assert_eq!(edward.occupations, vec!["Physician"]);
+    assert_eq!(
+        edward.notes,
+        vec![
+            "{geni:about_me} Served as chief physician at Bristol Royal Infirmary.\n\nPublished monographs on preventive cardiology."
+        ]
+    );
+
+    let thomas = &data.individuals[9];
+    assert_eq!(
+        thomas.notes,
+        vec![
+            "{geni:about_me} Civil engineer in Bristol; worked on harbor bridges and municipal waterworks."
+        ]
+    );
+
+    // Residence without PLAC falls back to ADDR subfields.
+    let resi_addr =
+        parse_gedcom("0 @I1@ INDI\n1 RESI\n2 ADDR\n3 CITY Lyon\n3 CTRY France\n0 TRLR\n");
+    assert_eq!(resi_addr.individuals[0].residences, vec!["Lyon, France"]);
+
+    // BIRT and DEAT with 2 PLAC.
+    let plac_data =
+        parse_gedcom("0 @I1@ INDI\n1 BIRT\n2 PLAC Oxford\n1 DEAT\n2 PLAC Cambridge\n0 TRLR\n");
+    assert_eq!(
+        plac_data.individuals[0].birth_place.as_deref(),
+        Some("Oxford")
+    );
+    assert_eq!(
+        plac_data.individuals[0].death_place.as_deref(),
+        Some("Cambridge")
+    );
+}

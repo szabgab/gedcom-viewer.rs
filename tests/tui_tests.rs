@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use gedcom_viewer::gedcom::read_gedcom_file;
-use gedcom_viewer::tui::{App, parse_cli_path, render, run_event_loop};
+use gedcom_viewer::tui::{App, ViewMode, parse_cli_path, render, run_event_loop};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
@@ -160,4 +160,55 @@ fn page_up_page_down_home_and_end_navigation() {
 
     app.handle_key(KeyEvent::from(KeyCode::End));
     assert_eq!(app.table_state.selected(), Some(11));
+}
+
+#[test]
+fn enter_opens_person_details_and_esc_returns_to_list() {
+    let mut empty = App::new(vec![]);
+    empty.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(empty.view_mode, ViewMode::List);
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::new(data.individuals);
+
+    // Select Edward (index 4) who has prefix, places, burial, occupation, and notes.
+    for _ in 0..4 {
+        app.handle_key(KeyEvent::from(KeyCode::Down));
+    }
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.view_mode, ViewMode::Details);
+
+    let backend = TestBackend::new(100, 25);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+
+    let text = buffer_text(&terminal);
+    assert!(text.contains("Person Details"));
+    assert!(text.contains("Dr."));
+    assert!(text.contains("Edward"));
+    assert!(text.contains("Bath, Somerset, United Kingdom"));
+    assert!(text.contains("09 DEC 2012"));
+    assert!(text.contains("Physician"));
+
+    // Scroll and ignore unknown key in detail view.
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    assert_eq!(app.detail_scroll, 1);
+    app.handle_key(KeyEvent::from(KeyCode::Up));
+    assert_eq!(app.detail_scroll, 0);
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Home));
+    assert_eq!(app.detail_scroll, 0);
+    app.handle_key(KeyEvent::from(KeyCode::Char('x')));
+    assert_eq!(app.view_mode, ViewMode::Details);
+
+    // Esc returns to list view.
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.view_mode, ViewMode::List);
+    assert!(!app.should_quit);
+
+    // q in detail view quits the application.
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    app.handle_key(KeyEvent::from(KeyCode::Char('q')));
+    assert!(app.should_quit);
 }

@@ -14,11 +14,21 @@ Given name / Surname / Gender / Date of birth / Date of death.
 * `Individual` represents an `INDI` record:
   * `id`: cross-reference identifier
   * `full_name`: primary `1 NAME` value
+  * `prefix`: from `2 NPFX`
   * `given_name`: from `2 GIVN` or parsed from `1 NAME`
   * `surname`: from `2 SURN` or parsed from `1 NAME`
+  * `married_name`: from `2 _MARNM`
+  * `nickname`: from `2 NICK`
   * `gender`: from `1 SEX`
   * `birth_date`: from `1 BIRT` / `2 DATE`
+  * `birth_place`: from `1 BIRT` (`2 PLAC` or `2 ADDR`)
   * `death_date`: from `1 DEAT` / `2 DATE`
+  * `death_place`: from `1 DEAT` (`2 PLAC` or `2 ADDR`)
+  * `burial_date`: from `1 BURI` / `2 DATE`
+  * `occupations`: from `1 OCCU`
+  * `residences`: from `1 RESI` (`2 PLAC` or `2 ADDR`)
+  * `emails`: from `1 ADDR` / `2 EMAIL`
+  * `notes`: from `1 NOTE` (including `2 CONT` and `2 CONC`)
   * `famc`: family IDs from `1 FAMC`
   * `fams`: family IDs from `1 FAMS`
 * `Family` represents a `FAM` record:
@@ -41,15 +51,27 @@ Given name / Surname / Gender / Date of birth / Date of death.
   * Expects a single argument: `<path-to-gedcom-file>`
   * Exits with an error message on missing/extra arguments or unreadable files
 * TUI display (`render`):
-  * Renders a bordered `Table` titled `People`
-  * Columns: `Given name`, `Surname`, `Gender`, `Date of birth`, `Date of death`
-  * Missing fields are rendered as empty strings
+  * List view (`ViewMode::List`):
+    * Renders a bordered `Table` titled `People`
+    * Columns: `Given name`, `Surname`, `Gender`, `Date of birth`, `Date of death`
+    * Missing fields are rendered as empty strings
+  * Detail view (`ViewMode::Details`):
+    * Renders a bordered `Paragraph` titled `Person Details`
+    * Displays all populated fields of the selected `Individual` (`ID`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
 * Navigation and exit (`handle_key`):
-  * `Down`: select next person
-  * `Up`: select previous person
-  * `PageDown`: move selection down by one page of visible rows
-  * `PageUp`: move selection up by one page of visible rows
-  * `Home`: select the first person
-  * `End`: select the last person
-  * `q` or `Esc`: quit the application
+  * In list view:
+    * `Down`: select next person
+    * `Up`: select previous person
+    * `PageDown`: move selection down by one page of visible rows
+    * `PageUp`: move selection up by one page of visible rows
+    * `Home`: select the first person
+    * `End`: select the last person
+    * `Enter`: open the detail view for the selected person
+    * `q` or `Esc`: quit the application
+  * In detail view:
+    * `Down`: scroll down
+    * `Up`: scroll up
+    * `Home`: scroll to top
+    * `Esc`: return to the people list
+    * `q`: quit the application
 

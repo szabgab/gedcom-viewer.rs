@@ -20,16 +20,36 @@ pub struct Individual {
     pub id: String,
     /// Full name string from the primary `1 NAME` tag.
     pub full_name: Option<String>,
+    /// Name prefix from `2 NPFX`.
+    pub prefix: Option<String>,
     /// Given name from `2 GIVN` or parsed from `1 NAME`.
     pub given_name: Option<String>,
     /// Surname from `2 SURN` or parsed from `1 NAME`.
     pub surname: Option<String>,
+    /// Married name from `2 _MARNM`.
+    pub married_name: Option<String>,
+    /// Nickname from `2 NICK`.
+    pub nickname: Option<String>,
     /// Gender code from `1 SEX` (for example, `M` or `F`).
     pub gender: Option<String>,
     /// Birth date string from `1 BIRT` / `2 DATE`.
     pub birth_date: Option<String>,
+    /// Birth place from `1 BIRT` (`2 PLAC` or `2 ADDR`).
+    pub birth_place: Option<String>,
     /// Death date string from `1 DEAT` / `2 DATE`.
     pub death_date: Option<String>,
+    /// Death place from `1 DEAT` (`2 PLAC` or `2 ADDR`).
+    pub death_place: Option<String>,
+    /// Burial date string from `1 BURI` / `2 DATE`.
+    pub burial_date: Option<String>,
+    /// Occupations from `1 OCCU`.
+    pub occupations: Vec<String>,
+    /// Residences from `1 RESI` (`2 PLAC` or `2 ADDR`).
+    pub residences: Vec<String>,
+    /// Email addresses from `1 ADDR` / `2 EMAIL`.
+    pub emails: Vec<String>,
+    /// Notes from `1 NOTE` (including `2 CONT` / `2 CONC`).
+    pub notes: Vec<String>,
     /// Family IDs where this individual is a child (`1 FAMC`).
     pub famc: Vec<String>,
     /// Family IDs where this individual is a spouse (`1 FAMS`).
@@ -64,7 +84,7 @@ pub struct Submitter {
 
 enum ActiveRecord {
     None,
-    Individual(Individual),
+    Individual(Box<Individual>),
     Family(Family),
     Submitter(Submitter),
 }
@@ -74,6 +94,7 @@ struct ParserState {
     active: ActiveRecord,
     level1_tag: Option<String>,
     reading_primary_name: bool,
+    has_plac: bool,
 }
 
 impl ParserState {
@@ -83,6 +104,7 @@ impl ParserState {
             active: ActiveRecord::None,
             level1_tag: None,
             reading_primary_name: false,
+            has_plac: false,
         }
     }
 
@@ -90,12 +112,13 @@ impl ParserState {
         let current = std::mem::replace(&mut self.active, ActiveRecord::None);
         match current {
             ActiveRecord::None => {}
-            ActiveRecord::Individual(indi) => self.data.individuals.push(indi),
+            ActiveRecord::Individual(indi) => self.data.individuals.push(*indi),
             ActiveRecord::Family(fam) => self.data.families.push(fam),
             ActiveRecord::Submitter(subm) => self.data.submitters.push(subm),
         }
         self.level1_tag = None;
         self.reading_primary_name = false;
+        self.has_plac = false;
     }
 
     fn handle_level0(&mut self, tag_or_id: &str, value: &str) {
@@ -103,10 +126,10 @@ impl ParserState {
         if tag_or_id.starts_with('@') && tag_or_id.ends_with('@') {
             match value {
                 "INDI" => {
-                    self.active = ActiveRecord::Individual(Individual {
+                    self.active = ActiveRecord::Individual(Box::new(Individual {
                         id: tag_or_id.to_string(),
                         ..Individual::default()
-                    });
+                    }));
                 }
                 "FAM" => {
                     self.active = ActiveRecord::Family(Family {
@@ -133,6 +156,7 @@ impl ParserState {
         if level == 1 {
             self.level1_tag = Some(tag.to_string());
             self.reading_primary_name = false;
+            self.has_plac = false;
         }
         match &mut self.active {
             ActiveRecord::Individual(indi) => {
@@ -143,6 +167,7 @@ impl ParserState {
                     value,
                     self.level1_tag.as_deref(),
                     &mut self.reading_primary_name,
+                    &mut self.has_plac,
                 );
             }
             ActiveRecord::Family(fam) => {
@@ -165,40 +190,136 @@ fn handle_individual_line(
     value: &str,
     level1_tag: Option<&str>,
     reading_primary_name: &mut bool,
+    has_plac: &mut bool,
 ) {
     if level == 1 {
-        match tag {
-            "NAME" if indi.full_name.is_none() => {
-                *reading_primary_name = true;
-                indi.full_name = Some(value.to_string());
-                let (parsed_given, parsed_surname) = split_gedcom_name(value);
-                indi.given_name = parsed_given;
-                indi.surname = parsed_surname;
-            }
-            "SEX" if !value.is_empty() => indi.gender = Some(value.to_string()),
-            "FAMC" if !value.is_empty() => indi.famc.push(value.to_string()),
-            "FAMS" if !value.is_empty() => indi.fams.push(value.to_string()),
-            _ => {}
-        }
+        handle_individual_l1(indi, tag, value, reading_primary_name);
         return;
     }
 
     if level == 2 {
-        match (level1_tag, tag) {
-            (Some("NAME"), "GIVN") if *reading_primary_name && !value.is_empty() => {
-                indi.given_name = Some(value.to_string());
-            }
-            (Some("NAME"), "SURN") if *reading_primary_name && !value.is_empty() => {
-                indi.surname = Some(value.to_string());
-            }
-            (Some("BIRT"), "DATE") if !value.is_empty() => {
-                indi.birth_date = Some(value.to_string());
-            }
-            (Some("DEAT"), "DATE") if !value.is_empty() => {
-                indi.death_date = Some(value.to_string());
-            }
+        handle_individual_l2(
+            indi,
+            tag,
+            value,
+            level1_tag,
+            *reading_primary_name,
+            has_plac,
+        );
+        return;
+    }
+
+    if level == 3 && !*has_plac && !value.is_empty() && matches!(tag, "CITY" | "STAE" | "CTRY") {
+        match level1_tag {
+            Some("BIRT") => append_place_part(&mut indi.birth_place, value),
+            Some("DEAT") => append_place_part(&mut indi.death_place, value),
+            Some("RESI") => append_residence_part(&mut indi.residences, value),
             _ => {}
         }
+    }
+}
+
+fn handle_individual_l1(
+    indi: &mut Individual,
+    tag: &str,
+    value: &str,
+    reading_primary_name: &mut bool,
+) {
+    match tag {
+        "NAME" if indi.full_name.is_none() => {
+            *reading_primary_name = true;
+            indi.full_name = Some(value.to_string());
+            let (parsed_given, parsed_surname) = split_gedcom_name(value);
+            indi.given_name = parsed_given;
+            indi.surname = parsed_surname;
+        }
+        "SEX" if !value.is_empty() => indi.gender = Some(value.to_string()),
+        "OCCU" if !value.is_empty() => indi.occupations.push(value.to_string()),
+        "NOTE" if !value.is_empty() => indi.notes.push(value.to_string()),
+        "FAMC" if !value.is_empty() => indi.famc.push(value.to_string()),
+        "FAMS" if !value.is_empty() => indi.fams.push(value.to_string()),
+        _ => {}
+    }
+}
+
+fn handle_individual_l2(
+    indi: &mut Individual,
+    tag: &str,
+    value: &str,
+    level1_tag: Option<&str>,
+    reading_primary_name: bool,
+    has_plac: &mut bool,
+) {
+    match (level1_tag, tag) {
+        (Some("NAME"), "NPFX") if reading_primary_name && !value.is_empty() => {
+            indi.prefix = Some(value.to_string());
+        }
+        (Some("NAME"), "GIVN") if reading_primary_name && !value.is_empty() => {
+            indi.given_name = Some(value.to_string());
+        }
+        (Some("NAME"), "SURN") if reading_primary_name && !value.is_empty() => {
+            indi.surname = Some(value.to_string());
+        }
+        (Some("NAME"), "_MARNM") if reading_primary_name && !value.is_empty() => {
+            indi.married_name = Some(value.to_string());
+        }
+        (Some("NAME"), "NICK") if reading_primary_name && !value.is_empty() => {
+            indi.nickname = Some(value.to_string());
+        }
+        (Some("BIRT"), "DATE") if !value.is_empty() => {
+            indi.birth_date = Some(value.to_string());
+        }
+        (Some("BIRT"), "PLAC") if !value.is_empty() => {
+            *has_plac = true;
+            indi.birth_place = Some(value.to_string());
+        }
+        (Some("DEAT"), "DATE") if !value.is_empty() => {
+            indi.death_date = Some(value.to_string());
+        }
+        (Some("DEAT"), "PLAC") if !value.is_empty() => {
+            *has_plac = true;
+            indi.death_place = Some(value.to_string());
+        }
+        (Some("BURI"), "DATE") if !value.is_empty() => {
+            indi.burial_date = Some(value.to_string());
+        }
+        (Some("RESI"), "PLAC") if !value.is_empty() => {
+            *has_plac = true;
+            indi.residences.push(value.to_string());
+        }
+        (Some("ADDR"), "EMAIL") if !value.is_empty() => {
+            indi.emails.push(value.to_string());
+        }
+        (Some("NOTE"), "CONT") => append_note_part(&mut indi.notes, "\n", value),
+        (Some("NOTE"), "CONC") => append_note_part(&mut indi.notes, "", value),
+        _ => {}
+    }
+}
+
+fn append_place_part(target: &mut Option<String>, part: &str) {
+    match target {
+        Some(existing) => {
+            existing.push_str(", ");
+            existing.push_str(part);
+        }
+        None => *target = Some(part.to_string()),
+    }
+}
+
+fn append_residence_part(residences: &mut Vec<String>, part: &str) {
+    match residences.last_mut() {
+        Some(existing) => {
+            existing.push_str(", ");
+            existing.push_str(part);
+        }
+        None => residences.push(part.to_string()),
+    }
+}
+
+fn append_note_part(notes: &mut [String], separator: &str, part: &str) {
+    if let Some(last) = notes.last_mut() {
+        last.push_str(separator);
+        last.push_str(part);
     }
 }
 
@@ -254,7 +375,7 @@ fn parse_gedcom_line(line: &str) -> Option<(u32, &str, &str)> {
     let level = level_str.parse::<u32>().ok()?;
     let rest = rest.trim_start();
     let (tag, value) = match rest.split_once(' ') {
-        Some((t, v)) => (t, v.trim_start()),
+        Some((t, v)) => (t, v),
         None => (rest, ""),
     };
     Some((level, tag, value))
