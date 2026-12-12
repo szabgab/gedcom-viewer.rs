@@ -185,6 +185,9 @@ fn enter_opens_person_details_and_esc_returns_to_list() {
 
     let text = buffer_text(&terminal);
     assert!(text.contains("Person Details"));
+    assert!(
+        text.contains("Geni: https://www.geni.com/people/Edward-Pendelton/1000000000000000005")
+    );
     assert!(text.contains("Dr."));
     assert!(text.contains("Edward"));
     assert!(text.contains("Bath, Somerset, United Kingdom"));

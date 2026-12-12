@@ -175,4 +175,41 @@ fn parses_detailed_individual_fields() {
         plac_data.individuals[0].death_place.as_deref(),
         Some("Cambridge")
     );
+
+    // RFN and Geni URL.
+    assert_eq!(arthur.rfn.as_deref(), Some("geni:1000000000000000001"));
+    assert_eq!(
+        arthur.geni_url().as_deref(),
+        Some("https://www.geni.com/people/Arthur-Pendelton/1000000000000000001")
+    );
+    assert_eq!(plac_data.individuals[0].geni_url(), None);
+
+    let non_geni = parse_gedcom("0 @I1@ INDI\n1 RFN custom:123\n0 TRLR\n");
+    assert_eq!(non_geni.individuals[0].geni_url(), None);
+
+    let gabor = parse_gedcom(
+        "0 @I1@ INDI\n1 NAME Gábor /Szabó/\n2 GIVN Gábor\n2 SURN Szabó\n1 RFN geni:6000000012075133207\n0 TRLR\n",
+    );
+    assert_eq!(
+        gabor.individuals[0].geni_url().as_deref(),
+        Some("https://www.geni.com/people/G%C3%A1bor-Szab%C3%B3/6000000012075133207")
+    );
+
+    let given_only = parse_gedcom("0 @I1@ INDI\n1 NAME Cher\n1 RFN geni:42\n0 TRLR\n");
+    assert_eq!(
+        given_only.individuals[0].geni_url().as_deref(),
+        Some("https://www.geni.com/people/Cher/42")
+    );
+
+    let surname_only = parse_gedcom("0 @I1@ INDI\n1 NAME /Doe/\n1 RFN geni:43\n0 TRLR\n");
+    assert_eq!(
+        surname_only.individuals[0].geni_url().as_deref(),
+        Some("https://www.geni.com/people/Doe/43")
+    );
+
+    let nameless = parse_gedcom("0 @I1@ INDI\n1 RFN geni:44\n0 TRLR\n");
+    assert_eq!(
+        nameless.individuals[0].geni_url().as_deref(),
+        Some("https://www.geni.com/people/44")
+    );
 }

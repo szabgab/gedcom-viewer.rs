@@ -31,6 +31,8 @@ Given name / Surname / Gender / Date of birth / Date of death.
   * `notes`: from `1 NOTE` (including `2 CONT` and `2 CONC`)
   * `famc`: family IDs from `1 FAMC`
   * `fams`: family IDs from `1 FAMS`
+  * `rfn`: record file number from `1 RFN`
+  * `geni_url()`: returns `https://www.geni.com/people/<percent-encoded-hyphenated-name>/<id>` (or `https://www.geni.com/people/<id>` if unnamed) when `rfn` starts with `geni:`
 * `Family` represents a `FAM` record:
   * `id`: cross-reference identifier
   * `husband`: from `1 HUSB`
@@ -58,7 +60,7 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * When search is active or a search query is set, renders a `Search` input bar below the table and filters rows case-insensitively and diacritic-insensitively (via `deunicode`) by `given_name`, `surname`, or `full_name`
   * Detail view (`ViewMode::Details`):
     * Renders a bordered `Paragraph` titled `Person Details`
-    * Displays all populated fields of the selected `Individual` (`ID`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
+    * Displays all populated fields of the selected `Individual` (`ID`, `Geni`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
     * `Family (child)` and `Family (spouse)` display each family member's role (`Father`, `Mother`, `Sibling`, `Spouse`, `Child`) and name on a separate indented line resolved from `Family` records (falling back to the family ID if unavailable)
 * Navigation and exit (`handle_key`):
   * In list view:

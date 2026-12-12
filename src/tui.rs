@@ -399,14 +399,14 @@ fn render_list(frame: &mut Frame, app: &mut App) {
     }
 }
 
-fn push_optional_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, value: Option<&'a str>) {
+fn push_optional_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, value: Option<&str>) {
     if let Some(val) = value {
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{label}: "),
                 Style::default().add_modifier(Modifier::BOLD),
             ),
-            Span::raw(val),
+            Span::raw(val.to_string()),
         ]));
     }
 }
@@ -541,6 +541,7 @@ fn render_details(frame: &mut Frame, app: &App) {
         let (child_families, spouse_families) =
             person_relatives(person, &app.individuals, &app.families);
         push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
+        push_optional_field(&mut lines, "Geni", person.geni_url().as_deref());
         push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
         push_optional_field(&mut lines, "Prefix", person.prefix.as_deref());
         push_optional_field(&mut lines, "Given name", person.given_name.as_deref());

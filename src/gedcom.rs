@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -54,6 +55,46 @@ pub struct Individual {
     pub famc: Vec<String>,
     /// Family IDs where this individual is a spouse (`1 FAMS`).
     pub fams: Vec<String>,
+    /// Record file number from `1 RFN` (for example, `geni:6000000012075133207`).
+    pub rfn: Option<String>,
+}
+
+impl Individual {
+    fn geni_name_slug(&self) -> Option<String> {
+        let raw = match (&self.given_name, &self.surname) {
+            (Some(given), Some(surname)) => format!("{given} {surname}"),
+            (Some(given), None) => given.clone(),
+            (None, Some(surname)) => surname.clone(),
+            (None, None) => self.full_name.as_ref()?.replace('/', ""),
+        };
+        let hyphenated = raw.split_whitespace().collect::<Vec<_>>().join("-");
+        (!hyphenated.is_empty()).then(|| percent_encode_segment(&hyphenated))
+    }
+
+    /// Returns the Geni profile URL if `rfn` has a `geni:<id>` value.
+    pub fn geni_url(&self) -> Option<String> {
+        let id = self
+            .rfn
+            .as_deref()
+            .and_then(|value| value.strip_prefix("geni:"))
+            .filter(|id| !id.is_empty())?;
+        match self.geni_name_slug() {
+            Some(slug) => Some(format!("https://www.geni.com/people/{slug}/{id}")),
+            None => Some(format!("https://www.geni.com/people/{id}")),
+        }
+    }
+}
+
+fn percent_encode_segment(input: &str) -> String {
+    let mut encoded = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(*byte as char);
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
 }
 
 /// A single family (`FAM`) record.
@@ -238,6 +279,7 @@ fn handle_individual_l1(
         "NOTE" if !value.is_empty() => indi.notes.push(value.to_string()),
         "FAMC" if !value.is_empty() => indi.famc.push(value.to_string()),
         "FAMS" if !value.is_empty() => indi.fams.push(value.to_string()),
+        "RFN" if !value.is_empty() => indi.rfn = Some(value.to_string()),
         _ => {}
     }
 }
