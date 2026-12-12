@@ -343,6 +343,7 @@ fn display_name(individuals: &[Individual], id: &str) -> String {
 fn family_member_entries(
     fam_id: &str,
     person_id: &str,
+    is_child_family: bool,
     individuals: &[Individual],
     families: &[Family],
 ) -> Vec<RelativeEntry> {
@@ -352,13 +353,18 @@ fn family_member_entries(
             name: fam_id.to_string(),
         }];
     };
+    let (husb_role, wife_role, child_role) = if is_child_family {
+        ("Father", "Mother", "Sibling")
+    } else {
+        ("Spouse", "Spouse", "Child")
+    };
     let mut members = Vec::new();
     if let Some(husb) = &fam.husband
         && husb != person_id
     {
         members.push(RelativeEntry {
             id: husb.clone(),
-            name: display_name(individuals, husb),
+            name: format!("{husb_role}: {}", display_name(individuals, husb)),
         });
     }
     if let Some(wife) = &fam.wife
@@ -366,14 +372,14 @@ fn family_member_entries(
     {
         members.push(RelativeEntry {
             id: wife.clone(),
-            name: display_name(individuals, wife),
+            name: format!("{wife_role}: {}", display_name(individuals, wife)),
         });
     }
     for child in &fam.children {
         if child != person_id {
             members.push(RelativeEntry {
                 id: child.clone(),
-                name: display_name(individuals, child),
+                name: format!("{child_role}: {}", display_name(individuals, child)),
             });
         }
     }
@@ -395,12 +401,12 @@ fn person_relatives(
     let child_families = person
         .famc
         .iter()
-        .flat_map(|id| family_member_entries(id, &person.id, individuals, families))
+        .flat_map(|id| family_member_entries(id, &person.id, true, individuals, families))
         .collect();
     let spouse_families = person
         .fams
         .iter()
-        .flat_map(|id| family_member_entries(id, &person.id, individuals, families))
+        .flat_map(|id| family_member_entries(id, &person.id, false, individuals, families))
         .collect();
     (child_families, spouse_families)
 }
