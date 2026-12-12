@@ -24,7 +24,7 @@ jobs:
 #      image: szabgab/rust:latest
 #      options: --user ubuntu
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
 #      - name: Update rust
 #        if: ${{ github.event_name != 'pull_request' }}
