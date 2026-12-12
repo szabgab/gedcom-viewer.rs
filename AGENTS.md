@@ -17,6 +17,6 @@ When refactoring the application code, do NOT change the tests.
 
 ## Instructions
 
-Run `cargo fmt`, `cargo test`, `cargo clippy --all-targets -- -D clippy::cognitive_complexity -D warnings` (configured in `clippy.toml` to fail if any function in `src/` has a cognitive complexity of 70 or more), and `cargo tarpaulin --engine llvm --all-targets --fail-under 99.6 --out Stdout` after every change.
+Run `cargo fmt`, `cargo test`, `cargo clippy --all-targets -- -D clippy::cognitive_complexity -D warnings` (configured in `clippy.toml` to fail if any function in `src/` has a cognitive complexity of 70 or more), and `cargo tarpaulin --engine llvm --all-targets --fail-under 100.0 --out Stdout` after every change.
 
 
