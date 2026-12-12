@@ -62,6 +62,7 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * Renders a bordered `Paragraph` titled `Person Details`
     * Displays all populated fields of the selected `Individual` (`ID`, `Geni`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
     * `Family (child)` and `Family (spouse)` display each family member's role (`Father`, `Mother`, `Sibling`, `Spouse`, `Child`) and name on a separate indented line resolved from `Family` records (falling back to the family ID if unavailable)
+    * `Descendants` lists all descendants across generations (`Gen 1: <Name>`, `Gen 2: <Name>`, ...) resolved recursively from `FAMS` / `CHIL` links, and each descendant can be selected and opened with `Enter`
 * Navigation and exit (`handle_key`):
   * In list view:
     * `Down`: select next person

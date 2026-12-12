@@ -1,3 +1,4 @@
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::path::PathBuf;
 
@@ -232,7 +233,8 @@ impl App {
     fn detail_relatives(&self) -> Vec<RelativeEntry> {
         self.selected_individual().map_or_else(Vec::new, |person| {
             let (child, spouse) = person_relatives(person, &self.individuals, &self.families);
-            child.into_iter().chain(spouse).collect()
+            let descendants = collect_descendants(person, &self.individuals, &self.families);
+            child.into_iter().chain(spouse).chain(descendants).collect()
         })
     }
 
@@ -535,11 +537,44 @@ fn person_relatives(
     (child_families, spouse_families)
 }
 
+fn collect_descendants(
+    person: &Individual,
+    individuals: &[Individual],
+    families: &[Family],
+) -> Vec<RelativeEntry> {
+    let mut visited: HashSet<&str> = HashSet::from([person.id.as_str()]);
+    let mut queue: VecDeque<(&Individual, usize)> = VecDeque::from([(person, 0)]);
+    let mut descendants = Vec::new();
+
+    while let Some((curr, depth)) = queue.pop_front() {
+        for fam_id in &curr.fams {
+            let Some(fam) = families.iter().find(|f| &f.id == fam_id) else {
+                continue;
+            };
+            for child_id in &fam.children {
+                if !visited.insert(child_id.as_str()) {
+                    continue;
+                }
+                descendants.push(RelativeEntry {
+                    id: child_id.clone(),
+                    name: format!("Gen {}: {}", depth + 1, display_name(individuals, child_id)),
+                });
+                if let Some(child) = individuals.iter().find(|indi| &indi.id == child_id) {
+                    queue.push_back((child, depth + 1));
+                }
+            }
+        }
+    }
+
+    descendants
+}
+
 fn render_details(frame: &mut Frame, app: &App) {
     let mut lines = Vec::new();
     if let Some(person) = app.selected_individual() {
         let (child_families, spouse_families) =
             person_relatives(person, &app.individuals, &app.families);
+        let descendants = collect_descendants(person, &app.individuals, &app.families);
         push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
         push_optional_field(&mut lines, "Geni", person.geni_url().as_deref());
         push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
@@ -569,6 +604,13 @@ fn render_details(frame: &mut Frame, app: &App) {
             "Family (spouse)",
             &spouse_families,
             child_families.len(),
+            app.selected_relative,
+        );
+        push_relatives_field(
+            &mut lines,
+            "Descendants",
+            &descendants,
+            child_families.len() + spouse_families.len(),
             app.selected_relative,
         );
         for note in &person.notes {

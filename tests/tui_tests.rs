@@ -492,3 +492,70 @@ fn search_matches_accented_characters_using_ascii() {
     }
     assert_eq!(app.filtered_indices(), vec![7]);
 }
+
+#[test]
+fn profile_page_lists_all_descendants_across_generations() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // Select Thomas Pendelton (index 9): 4 generations of descendants.
+    for _ in 0..9 {
+        app.handle_key(KeyEvent::from(KeyCode::Down));
+    }
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+
+    let backend = TestBackend::new(120, 35);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+
+    let lines = buffer_lines(&terminal);
+    assert!(lines.iter().any(|l| l.contains("Descendants:")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("  Gen 1: Edward Pendelton"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("  Gen 2: Arthur Pendelton"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("  Gen 3: Julian Pendelton"))
+    );
+    assert!(lines.iter().any(|l| l.contains("  Gen 3: Elena Pendelton")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("  Gen 4: Oliver Pendelton"))
+    );
+
+    // Pressing End selects the last descendant (Oliver Pendelton) and Enter opens his profile.
+    app.handle_key(KeyEvent::from(KeyCode::End));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(
+        app.selected_individual()
+            .and_then(|p| p.given_name.as_deref()),
+        Some("Oliver")
+    );
+
+    // Cycle safety and missing family reference in descendants traversal.
+    let cyclic = parse_gedcom(
+        "0 @I1@ INDI\n1 NAME Root /One/\n1 FAMS @F1@\n1 FAMS @F_MISSING@\n0 @I2@ INDI\n1 NAME Child /Two/\n1 FAMS @F2@\n0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I2@\n0 @F2@ FAM\n1 HUSB @I2@\n1 CHIL @I1@\n0 TRLR\n",
+    );
+    let mut cyclic_app = App::from_gedcom(cyclic);
+    cyclic_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    terminal
+        .draw(|frame| render(frame, &mut cyclic_app))
+        .unwrap();
+    let cyclic_lines = buffer_lines(&terminal);
+    assert!(
+        cyclic_lines
+            .iter()
+            .any(|l| l.contains("  Gen 1: Child Two"))
+    );
+    assert!(!cyclic_lines.iter().any(|l| l.contains("Gen 2:")));
+}
