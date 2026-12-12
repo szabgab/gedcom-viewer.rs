@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use gedcom_viewer::gedcom::read_gedcom_file;
+use gedcom_viewer::gedcom::{parse_gedcom, read_gedcom_file};
 use gedcom_viewer::tui::{App, ViewMode, parse_cli_path, render, run_event_loop};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -211,4 +211,53 @@ fn enter_opens_person_details_and_esc_returns_to_list() {
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     app.handle_key(KeyEvent::from(KeyCode::Char('q')));
     assert!(app.should_quit);
+}
+
+#[test]
+fn profile_page_shows_family_member_names() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // Select Julian (index 2): child in @F1@ (Arthur, Clara, Elena), spouse in @F4@ (Nora, Oliver).
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+
+    let backend = TestBackend::new(120, 30);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+
+    let text = buffer_text(&terminal);
+    assert!(text.contains("Family (child): Arthur Pendelton, Clara Varga, Elena Pendelton"));
+    assert!(text.contains("Family (spouse): Nora Lindqvist, Oliver Pendelton"));
+
+    // Verify fallbacks: given-only, surname-only, nameless, unknown individual, and empty family.
+    let edge_gedcom = parse_gedcom(
+        "0 @I1@ INDI\n1 NAME /Doe/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Cher\n1 FAMS @F1@\n0 @I3@ INDI\n1 FAMS @F2@\n0 @I4@ INDI\n1 FAMC @F3@\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I99@\n0 @F2@ FAM\n1 WIFE @I3@\n0 @F3@ FAM\n1 CHIL @I4@\n0 TRLR\n",
+    );
+    let mut edge_app = App::from_gedcom(edge_gedcom);
+
+    // Select @I2@ (Cher) -> Family (spouse): Doe, @I99@
+    edge_app.handle_key(KeyEvent::from(KeyCode::Down));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
+    let cher_text = buffer_text(&terminal);
+    assert!(cher_text.contains("Family (spouse): Doe, @I99@"));
+
+    // Select @I3@ (nameless, sole member of @F2@) -> Family (spouse): @F2@
+    edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Down));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
+    let sole_text = buffer_text(&terminal);
+    assert!(sole_text.contains("Family (spouse): @F2@"));
+
+    // Select @I1@ (husband of Cher) -> Family (spouse): Cher, @I99@
+    edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Home));
+    edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
+    terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
+    let doe_text = buffer_text(&terminal);
+    assert!(doe_text.contains("Family (spouse): Cher, @I99@"));
 }

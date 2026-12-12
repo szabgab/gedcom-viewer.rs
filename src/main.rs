@@ -1,27 +1,27 @@
 use std::io;
 use std::process::ExitCode;
 
-use gedcom_viewer::gedcom::{Individual, read_gedcom_file};
+use gedcom_viewer::gedcom::{GedcomData, read_gedcom_file};
 use gedcom_viewer::tui::{App, parse_cli_path, run_event_loop};
 
 fn run_with_args<I, S, F>(args: I, run_tui: F) -> Result<(), String>
 where
     I: IntoIterator<Item = S>,
     S: Into<String>,
-    F: FnOnce(Vec<Individual>) -> io::Result<()>,
+    F: FnOnce(GedcomData) -> io::Result<()>,
 {
     let path = parse_cli_path(args)?;
     let data = match read_gedcom_file(&path) {
         Ok(data) => data,
         Err(e) => return Err(format!("Failed to read '{}': {e}", path.display())),
     };
-    run_tui(data.individuals).map_err(|e| format!("TUI error: {e}"))
+    run_tui(data).map_err(|e| format!("TUI error: {e}"))
 }
 
 #[cfg(not(tarpaulin_include))]
-fn run_terminal(individuals: Vec<Individual>) -> io::Result<()> {
+fn run_terminal(data: GedcomData) -> io::Result<()> {
     let mut terminal = ratatui::init();
-    let mut app = App::new(individuals);
+    let mut app = App::from_gedcom(data);
     let result = run_event_loop(&mut terminal, &mut app, crossterm::event::read);
     ratatui::restore();
     result
@@ -47,8 +47,8 @@ mod tests {
         let args = ["gedcom-viewer", path.to_str().unwrap()];
         let mut count = 0;
 
-        let res = run_with_args(args, |individuals| {
-            count = individuals.len();
+        let res = run_with_args(args, |data| {
+            count = data.individuals.len();
             Ok(())
         });
 

@@ -58,6 +58,7 @@ Given name / Surname / Gender / Date of birth / Date of death.
   * Detail view (`ViewMode::Details`):
     * Renders a bordered `Paragraph` titled `Person Details`
     * Displays all populated fields of the selected `Individual` (`ID`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
+    * `Family (child)` and `Family (spouse)` display the names of the family members resolved from `Family` records (falling back to the family ID if unavailable)
 * Navigation and exit (`handle_key`):
   * In list view:
     * `Down`: select next person

@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::{Frame, Terminal, backend::Backend};
 
-use crate::gedcom::Individual;
+use crate::gedcom::{Family, GedcomData, Individual};
 
 /// Active screen in the TUI.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub enum ViewMode {
 pub struct App {
     /// List of individuals displayed in the table.
     pub individuals: Vec<Individual>,
+    /// List of families used to resolve family member names.
+    pub families: Vec<Family>,
     /// Selection and scroll state for the table widget.
     pub table_state: TableState,
     /// Number of visible data rows used for `PageUp` and `PageDown`.
@@ -46,12 +48,20 @@ impl App {
         }
         Self {
             individuals,
+            families: Vec::new(),
             table_state,
             page_size: 10,
             view_mode: ViewMode::List,
             detail_scroll: 0,
             should_quit: false,
         }
+    }
+
+    /// Creates a new [`App`] initialized from parsed [`GedcomData`].
+    pub fn from_gedcom(data: GedcomData) -> Self {
+        let mut app = Self::new(data.individuals);
+        app.families = data.families;
+        app
     }
 
     /// Returns the currently selected individual, if any.
@@ -221,7 +231,7 @@ fn push_optional_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, value: Opt
     }
 }
 
-fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &'a [String]) {
+fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &[String]) {
     if !values.is_empty() {
         lines.push(Line::from(vec![
             Span::styled(
@@ -233,9 +243,63 @@ fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &'a [S
     }
 }
 
+fn display_name(individuals: &[Individual], id: &str) -> String {
+    let Some(person) = individuals.iter().find(|indi| indi.id == id) else {
+        return id.to_string();
+    };
+    match (&person.given_name, &person.surname) {
+        (Some(given), Some(surname)) => format!("{given} {surname}"),
+        (Some(given), None) => given.clone(),
+        (None, Some(surname)) => surname.clone(),
+        (None, None) => person.full_name.clone().unwrap_or_else(|| id.to_string()),
+    }
+}
+
+fn family_member_names(
+    fam_id: &str,
+    person_id: &str,
+    individuals: &[Individual],
+    families: &[Family],
+) -> String {
+    let Some(fam) = families.iter().find(|f| f.id == fam_id) else {
+        return fam_id.to_string();
+    };
+    let mut members = Vec::new();
+    if let Some(husb) = &fam.husband
+        && husb != person_id
+    {
+        members.push(display_name(individuals, husb));
+    }
+    if let Some(wife) = &fam.wife
+        && wife != person_id
+    {
+        members.push(display_name(individuals, wife));
+    }
+    for child in &fam.children {
+        if child != person_id {
+            members.push(display_name(individuals, child));
+        }
+    }
+    if members.is_empty() {
+        fam_id.to_string()
+    } else {
+        members.join(", ")
+    }
+}
+
 fn render_details(frame: &mut Frame, app: &App) {
     let mut lines = Vec::new();
     if let Some(person) = app.selected_individual() {
+        let child_families: Vec<String> = person
+            .famc
+            .iter()
+            .map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
+            .collect();
+        let spouse_families: Vec<String> = person
+            .fams
+            .iter()
+            .map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
+            .collect();
         push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
         push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
         push_optional_field(&mut lines, "Prefix", person.prefix.as_deref());
@@ -252,8 +316,8 @@ fn render_details(frame: &mut Frame, app: &App) {
         push_list_field(&mut lines, "Occupations", &person.occupations);
         push_list_field(&mut lines, "Residences", &person.residences);
         push_list_field(&mut lines, "Emails", &person.emails);
-        push_list_field(&mut lines, "Family (child)", &person.famc);
-        push_list_field(&mut lines, "Family (spouse)", &person.fams);
+        push_list_field(&mut lines, "Family (child)", &child_families);
+        push_list_field(&mut lines, "Family (spouse)", &spouse_families);
         for note in &person.notes {
             push_optional_field(&mut lines, "Note", Some(note.as_str()));
         }
