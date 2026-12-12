@@ -106,18 +106,64 @@ fn run_event_loop_processes_events_until_quit() {
 
 #[test]
 fn run_event_loop_propagates_draw_error() {
-    struct FailingWriter;
-    impl std::io::Write for FailingWriter {
-        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+    struct FailingBackend;
+    impl ratatui::backend::Backend for FailingBackend {
+        type Error = std::io::Error;
+
+        fn draw<'a, I>(&mut self, _content: I) -> std::io::Result<()>
+        where
+            I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+        {
             Err(std::io::Error::other("write failed"))
         }
+
+        fn hide_cursor(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn show_cursor(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn get_cursor_position(&mut self) -> std::io::Result<ratatui::layout::Position> {
+            Ok(ratatui::layout::Position::ORIGIN)
+        }
+
+        fn set_cursor_position<P: Into<ratatui::layout::Position>>(
+            &mut self,
+            _position: P,
+        ) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn clear(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn clear_region(
+            &mut self,
+            _clear_type: ratatui::backend::ClearType,
+        ) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn size(&self) -> std::io::Result<ratatui::layout::Size> {
+            Ok(ratatui::layout::Size::new(80, 24))
+        }
+
+        fn window_size(&mut self) -> std::io::Result<ratatui::backend::WindowSize> {
+            Ok(ratatui::backend::WindowSize {
+                columns_rows: ratatui::layout::Size::new(80, 24),
+                pixels: ratatui::layout::Size::new(0, 0),
+            })
+        }
+
         fn flush(&mut self) -> std::io::Result<()> {
-            Err(std::io::Error::other("flush failed"))
+            Ok(())
         }
     }
 
-    let backend = ratatui::backend::CrosstermBackend::new(FailingWriter);
-    let mut terminal = Terminal::new(backend).unwrap();
+    let mut terminal = Terminal::new(FailingBackend).unwrap();
     let mut app = App::new(vec![]);
 
     let err = run_event_loop(&mut terminal, &mut app, || unreachable!()).unwrap_err();
