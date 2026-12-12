@@ -5,3 +5,33 @@ It reads the file and displays a list of the people in it:
 
 Given name / Surname / Gender / Date of birth / Date of death.
 
+## GEDCOM Data Model and Reader
+
+* `GedcomData` holds parsed records from a GEDCOM file:
+  * `individuals`: list of `Individual` records
+  * `families`: list of `Family` records
+  * `submitters`: list of `Submitter` records
+* `Individual` represents an `INDI` record:
+  * `id`: cross-reference identifier
+  * `full_name`: primary `1 NAME` value
+  * `given_name`: from `2 GIVN` or parsed from `1 NAME`
+  * `surname`: from `2 SURN` or parsed from `1 NAME`
+  * `gender`: from `1 SEX`
+  * `birth_date`: from `1 BIRT` / `2 DATE`
+  * `death_date`: from `1 DEAT` / `2 DATE`
+  * `famc`: family IDs from `1 FAMC`
+  * `fams`: family IDs from `1 FAMS`
+* `Family` represents a `FAM` record:
+  * `id`: cross-reference identifier
+  * `husband`: from `1 HUSB`
+  * `wife`: from `1 WIFE`
+  * `children`: from `1 CHIL`
+  * `marriage_date`: from `1 MARR` / `2 DATE`
+  * `divorce_date`: from `1 DIV` / `2 DATE`
+* `Submitter` represents a `SUBM` record:
+  * `id`: cross-reference identifier
+  * `name`: from `1 NAME`
+* Reader functions in `gedcom`:
+  * `parse_gedcom(input: &str) -> GedcomData` parses GEDCOM text
+  * `read_gedcom_file(path: impl AsRef<Path>) -> io::Result<GedcomData>` reads and parses a GEDCOM file from disk
+
