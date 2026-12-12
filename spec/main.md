@@ -74,7 +74,8 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * `Up`: select previous relative (or scroll up when no relatives are listed)
     * `Home`: select first relative and scroll to top
     * `End`: select last relative
-    * `Enter`: open the profile of the selected relative (if present in the file)
-    * `Esc`: return to the people list
+    * `Enter`: open the profile of the selected relative (if present in the file) and push the current person onto the visit history
+    * `<`: return to the previously viewed person from the visit history
+    * `Esc`: return to the people list and clear visit history
     * `q`: quit the application
 

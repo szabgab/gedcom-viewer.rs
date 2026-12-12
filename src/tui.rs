@@ -37,6 +37,8 @@ pub struct App {
     pub detail_scroll: u16,
     /// Selected relative index in the detail view.
     pub selected_relative: Option<usize>,
+    /// Stack of previously visited individual indices in the detail view.
+    pub detail_history: Vec<usize>,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -56,6 +58,7 @@ impl App {
             view_mode: ViewMode::List,
             detail_scroll: 0,
             selected_relative: None,
+            detail_history: Vec::new(),
             should_quit: false,
         }
     }
@@ -165,8 +168,10 @@ impl App {
                 self.view_mode = ViewMode::List;
                 self.detail_scroll = 0;
                 self.selected_relative = None;
+                self.detail_history.clear();
             }
             KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('<') => self.go_back_in_history(),
             KeyCode::Down => self.move_detail_down(relatives.len()),
             KeyCode::Up => self.move_detail_up(relatives.len()),
             KeyCode::Home => {
@@ -207,7 +212,17 @@ impl App {
         if let Some(entry) = self.selected_relative.and_then(|idx| relatives.get(idx))
             && let Some(target_idx) = self.individuals.iter().position(|p| p.id == entry.id)
         {
+            if let Some(current_idx) = self.table_state.selected() {
+                self.detail_history.push(current_idx);
+            }
             self.table_state.select(Some(target_idx));
+            self.open_details();
+        }
+    }
+
+    fn go_back_in_history(&mut self) {
+        if let Some(prev_idx) = self.detail_history.pop() {
+            self.table_state.select(Some(prev_idx));
             self.open_details();
         }
     }

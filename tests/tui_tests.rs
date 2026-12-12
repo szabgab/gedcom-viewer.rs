@@ -345,3 +345,48 @@ fn profile_page_shows_family_member_names() {
             .any(|l| l.contains("  Father: @I3@"))
     );
 }
+
+#[test]
+fn detail_history_tracks_visits_and_less_than_goes_back() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // Open Julian (index 2 -> @I1000000000000000003@).
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.table_state.selected(), Some(2));
+    assert!(app.detail_history.is_empty());
+
+    // Pressing '<' with empty history stays on Julian.
+    app.handle_key(KeyEvent::from(KeyCode::Char('<')));
+    assert_eq!(app.table_state.selected(), Some(2));
+
+    // Enter on first relative (Father: Arthur Pendelton, index 0).
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.table_state.selected(), Some(0));
+    assert_eq!(app.detail_history, vec![2]);
+
+    // Enter on Arthur's first relative (Father: Edward Pendelton, index 4).
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.table_state.selected(), Some(4));
+    assert_eq!(app.detail_history, vec![2, 0]);
+
+    // '<' returns to Arthur (index 0).
+    app.handle_key(KeyEvent::from(KeyCode::Char('<')));
+    assert_eq!(app.table_state.selected(), Some(0));
+    assert_eq!(app.detail_history, vec![2]);
+
+    // '<' returns to Julian (index 2).
+    app.handle_key(KeyEvent::from(KeyCode::Char('<')));
+    assert_eq!(app.table_state.selected(), Some(2));
+    assert!(app.detail_history.is_empty());
+
+    // Navigating forward then pressing Esc clears history.
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.detail_history, vec![2]);
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.view_mode, ViewMode::List);
+    assert!(app.detail_history.is_empty());
+}
