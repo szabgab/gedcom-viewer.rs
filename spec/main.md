@@ -55,6 +55,7 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * Renders a bordered `Table` titled `People`
     * Columns: `Given name`, `Surname`, `Gender`, `Date of birth`, `Date of death`
     * Missing fields are rendered as empty strings
+    * When search is active or a search query is set, renders a `Search` input bar below the table and filters rows case-insensitively by `given_name`, `surname`, or `full_name`
   * Detail view (`ViewMode::Details`):
     * Renders a bordered `Paragraph` titled `Person Details`
     * Displays all populated fields of the selected `Individual` (`ID`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
@@ -67,8 +68,15 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * `PageUp`: move selection up by one page of visible rows
     * `Home`: select the first person
     * `End`: select the last person
+    * `/`: activate name search mode on the people list
     * `Enter`: open the detail view for the selected person
-    * `q` or `Esc`: quit the application
+    * `q`: quit the application
+    * `Esc`: clear active search filter, or quit the application if no filter is set
+  * In search input mode:
+    * Typing characters appends to the search query and updates the filtered list
+    * `Backspace`: remove the last character from the search query
+    * `Enter`: confirm the filter and return to list navigation
+    * `Esc`: clear the search query and exit search mode
   * In detail view:
     * `Down`: select next relative (or scroll down when no relatives are listed)
     * `Up`: select previous relative (or scroll up when no relatives are listed)

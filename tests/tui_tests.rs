@@ -365,22 +365,22 @@ fn detail_history_tracks_visits_and_less_than_goes_back() {
 
     // Enter on first relative (Father: Arthur Pendelton, index 0).
     app.handle_key(KeyEvent::from(KeyCode::Enter));
-    assert_eq!(app.table_state.selected(), Some(0));
+    assert_eq!(app.detail_person_idx, Some(0));
     assert_eq!(app.detail_history, vec![2]);
 
     // Enter on Arthur's first relative (Father: Edward Pendelton, index 4).
     app.handle_key(KeyEvent::from(KeyCode::Enter));
-    assert_eq!(app.table_state.selected(), Some(4));
+    assert_eq!(app.detail_person_idx, Some(4));
     assert_eq!(app.detail_history, vec![2, 0]);
 
     // '<' returns to Arthur (index 0).
     app.handle_key(KeyEvent::from(KeyCode::Char('<')));
-    assert_eq!(app.table_state.selected(), Some(0));
+    assert_eq!(app.detail_person_idx, Some(0));
     assert_eq!(app.detail_history, vec![2]);
 
     // '<' returns to Julian (index 2).
     app.handle_key(KeyEvent::from(KeyCode::Char('<')));
-    assert_eq!(app.table_state.selected(), Some(2));
+    assert_eq!(app.detail_person_idx, Some(2));
     assert!(app.detail_history.is_empty());
 
     // Navigating forward then pressing Esc clears history.
@@ -389,4 +389,81 @@ fn detail_history_tracks_visits_and_less_than_goes_back() {
     app.handle_key(KeyEvent::from(KeyCode::Esc));
     assert_eq!(app.view_mode, ViewMode::List);
     assert!(app.detail_history.is_empty());
+}
+
+#[test]
+fn search_filters_people_list_by_name() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    // Press '/' to enter search mode and type "varga" (case-insensitive).
+    app.handle_key(KeyEvent::from(KeyCode::Char('/')));
+    assert!(app.search_active);
+    for ch in ['v', 'a', 'r', 'g', 'a', 'x'] {
+        app.handle_key(KeyEvent::from(KeyCode::Char(ch)));
+    }
+    app.handle_key(KeyEvent::from(KeyCode::Backspace));
+    app.handle_key(KeyEvent::from(KeyCode::Tab));
+    assert_eq!(app.search_query, "varga");
+    assert_eq!(app.filtered_indices(), vec![1, 6]);
+    assert_eq!(app.table_state.selected(), Some(0));
+
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    let lines = buffer_lines(&terminal);
+    assert!(lines.iter().any(|l| l.contains("Search")));
+    assert!(lines.iter().any(|l| l.contains("/varga_")));
+    assert!(lines.iter().any(|l| l.contains("Clara")));
+    assert!(lines.iter().any(|l| l.contains("István")));
+    assert!(!lines.iter().any(|l| l.contains("Arthur")));
+
+    // Enter exits search input mode while keeping the filter active.
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert!(!app.search_active);
+    assert_eq!(app.search_query, "varga");
+    assert_eq!(
+        app.selected_individual()
+            .and_then(|p| p.given_name.as_deref()),
+        Some("Clara")
+    );
+
+    // Select second filtered match (István Varga) and open his profile.
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.view_mode, ViewMode::Details);
+    assert_eq!(
+        app.selected_individual()
+            .and_then(|p| p.given_name.as_deref()),
+        Some("István")
+    );
+
+    // Return to list; Esc clears active filter without quitting.
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.view_mode, ViewMode::List);
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert!(!app.should_quit);
+    assert!(app.search_query.is_empty());
+    assert_eq!(app.filtered_indices().len(), 12);
+}
+
+#[test]
+fn search_cancel_and_empty_results() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // Query with no matches clears selection; Esc while typing cancels search.
+    app.handle_key(KeyEvent::from(KeyCode::Char('/')));
+    for ch in ['z', 'z', 'z'] {
+        app.handle_key(KeyEvent::from(KeyCode::Char(ch)));
+    }
+    assert!(app.filtered_indices().is_empty());
+    assert_eq!(app.table_state.selected(), None);
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert!(!app.search_active);
+    assert!(app.search_query.is_empty());
+    assert_eq!(app.table_state.selected(), Some(0));
 }

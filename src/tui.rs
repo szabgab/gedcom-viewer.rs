@@ -2,7 +2,7 @@ use std::io;
 use std::path::PathBuf;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
-use ratatui::layout::Constraint;
+use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState, Wrap};
@@ -37,8 +37,14 @@ pub struct App {
     pub detail_scroll: u16,
     /// Selected relative index in the detail view.
     pub selected_relative: Option<usize>,
+    /// Index of the individual currently shown in detail view.
+    pub detail_person_idx: Option<usize>,
     /// Stack of previously visited individual indices in the detail view.
     pub detail_history: Vec<usize>,
+    /// Whether search input mode is active on the people list.
+    pub search_active: bool,
+    /// Current search query filtering the people list by name.
+    pub search_query: String,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -58,7 +64,10 @@ impl App {
             view_mode: ViewMode::List,
             detail_scroll: 0,
             selected_relative: None,
+            detail_person_idx: None,
             detail_history: Vec::new(),
+            search_active: false,
+            search_query: String::new(),
             should_quit: false,
         }
     }
@@ -70,11 +79,30 @@ impl App {
         app
     }
 
+    /// Indices into `individuals` matching the current `search_query`.
+    pub fn filtered_indices(&self) -> Vec<usize> {
+        if self.search_query.is_empty() {
+            return (0..self.individuals.len()).collect();
+        }
+        let query = self.search_query.to_lowercase();
+        self.individuals
+            .iter()
+            .enumerate()
+            .filter(|(_, person)| person_matches_query(person, &query))
+            .map(|(idx, _)| idx)
+            .collect()
+    }
+
     /// Returns the currently selected individual, if any.
     pub fn selected_individual(&self) -> Option<&Individual> {
-        self.table_state
-            .selected()
-            .and_then(|i| self.individuals.get(i))
+        let idx = match self.view_mode {
+            ViewMode::Details => self.detail_person_idx?,
+            ViewMode::List => {
+                let row = self.table_state.selected()?;
+                *self.filtered_indices().get(row)?
+            }
+        };
+        self.individuals.get(idx)
     }
 
     /// Moves the selection to the next individual, clamping at the end.
@@ -99,23 +127,25 @@ impl App {
 
     /// Moves the selection to the first individual.
     pub fn select_first(&mut self) {
-        if !self.individuals.is_empty() {
+        if !self.filtered_indices().is_empty() {
             self.table_state.select(Some(0));
         }
     }
 
     /// Moves the selection to the last individual.
     pub fn select_last(&mut self) {
-        if !self.individuals.is_empty() {
-            self.table_state.select(Some(self.individuals.len() - 1));
+        let len = self.filtered_indices().len();
+        if len > 0 {
+            self.table_state.select(Some(len - 1));
         }
     }
 
     fn move_selection_by(&mut self, step: usize, forward: bool) {
-        if self.individuals.is_empty() {
+        let len = self.filtered_indices().len();
+        if len == 0 {
             return;
         }
-        let max_index = self.individuals.len() - 1;
+        let max_index = len - 1;
         let next = self.table_state.selected().map_or(0, |i| {
             if forward {
                 i.saturating_add(step).min(max_index)
@@ -126,16 +156,44 @@ impl App {
         self.table_state.select(Some(next));
     }
 
+    fn reset_selection_for_filter(&mut self) {
+        let len = self.filtered_indices().len();
+        self.table_state.select((len > 0).then_some(0));
+    }
+
+    fn clear_search(&mut self) {
+        self.search_active = false;
+        self.search_query.clear();
+        self.reset_selection_for_filter();
+    }
+
     /// Processes a key press event.
     pub fn handle_key(&mut self, key: KeyEvent) {
         if self.view_mode == ViewMode::Details {
             self.handle_detail_key(key);
             return;
         }
+        if self.search_active {
+            self.handle_search_key(key);
+            return;
+        }
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
-            KeyCode::Enter if self.selected_individual().is_some() => {
-                self.open_details();
+            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Esc => {
+                if self.search_query.is_empty() {
+                    self.should_quit = true;
+                } else {
+                    self.clear_search();
+                }
+            }
+            KeyCode::Char('/') => self.search_active = true,
+            KeyCode::Enter => {
+                if let Some(row) = self.table_state.selected()
+                    && let Some(&actual_idx) = self.filtered_indices().get(row)
+                {
+                    self.detail_person_idx = Some(actual_idx);
+                    self.open_details();
+                }
             }
             KeyCode::Down => self.select_next(),
             KeyCode::Up => self.select_previous(),
@@ -143,6 +201,22 @@ impl App {
             KeyCode::PageUp => self.select_page_up(),
             KeyCode::Home => self.select_first(),
             KeyCode::End => self.select_last(),
+            _ => {}
+        }
+    }
+
+    fn handle_search_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.clear_search(),
+            KeyCode::Enter => self.search_active = false,
+            KeyCode::Backspace => {
+                self.search_query.pop();
+                self.reset_selection_for_filter();
+            }
+            KeyCode::Char(c) => {
+                self.search_query.push(c);
+                self.reset_selection_for_filter();
+            }
             _ => {}
         }
     }
@@ -168,6 +242,7 @@ impl App {
                 self.view_mode = ViewMode::List;
                 self.detail_scroll = 0;
                 self.selected_relative = None;
+                self.detail_person_idx = None;
                 self.detail_history.clear();
             }
             KeyCode::Char('q') => self.should_quit = true,
@@ -212,17 +287,17 @@ impl App {
         if let Some(entry) = self.selected_relative.and_then(|idx| relatives.get(idx))
             && let Some(target_idx) = self.individuals.iter().position(|p| p.id == entry.id)
         {
-            if let Some(current_idx) = self.table_state.selected() {
+            if let Some(current_idx) = self.detail_person_idx {
                 self.detail_history.push(current_idx);
             }
-            self.table_state.select(Some(target_idx));
+            self.detail_person_idx = Some(target_idx);
             self.open_details();
         }
     }
 
     fn go_back_in_history(&mut self) {
         if let Some(prev_idx) = self.detail_history.pop() {
-            self.table_state.select(Some(prev_idx));
+            self.detail_person_idx = Some(prev_idx);
             self.open_details();
         }
     }
@@ -253,8 +328,28 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 }
 
+fn person_matches_query(person: &Individual, query: &str) -> bool {
+    [
+        person.given_name.as_deref(),
+        person.surname.as_deref(),
+        person.full_name.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|field| field.to_lowercase().contains(query))
+}
+
 fn render_list(frame: &mut Frame, app: &mut App) {
-    app.page_size = frame.area().height.saturating_sub(3).max(1) as usize;
+    let show_search = app.search_active || !app.search_query.is_empty();
+    let (table_area, search_area) = if show_search {
+        let chunks =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(3)]).split(frame.area());
+        (chunks[0], Some(chunks[1]))
+    } else {
+        (frame.area(), None)
+    };
+
+    app.page_size = table_area.height.saturating_sub(3).max(1) as usize;
     let header = Row::new([
         "Given name",
         "Surname",
@@ -264,7 +359,9 @@ fn render_list(frame: &mut Frame, app: &mut App) {
     ])
     .style(Style::default().add_modifier(Modifier::BOLD));
 
-    let rows = app.individuals.iter().map(|person| {
+    let indices = app.filtered_indices();
+    let rows = indices.iter().map(|&idx| {
+        let person = &app.individuals[idx];
         Row::new([
             Cell::from(person.given_name.as_deref().unwrap_or("")),
             Cell::from(person.surname.as_deref().unwrap_or("")),
@@ -287,7 +384,14 @@ fn render_list(frame: &mut Frame, app: &mut App) {
         .block(Block::bordered().title("People"))
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
 
-    frame.render_stateful_widget(table, frame.area(), &mut app.table_state);
+    frame.render_stateful_widget(table, table_area, &mut app.table_state);
+
+    if let Some(area) = search_area {
+        let cursor = if app.search_active { "_" } else { "" };
+        let search_text = format!("/{}{}", app.search_query, cursor);
+        let search_bar = Paragraph::new(search_text).block(Block::bordered().title("Search"));
+        frame.render_widget(search_bar, area);
+    }
 }
 
 fn push_optional_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, value: Option<&'a str>) {
