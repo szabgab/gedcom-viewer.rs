@@ -35,3 +35,17 @@ Given name / Surname / Gender / Date of birth / Date of death.
   * `parse_gedcom(input: &str) -> GedcomData` parses GEDCOM text
   * `read_gedcom_file(path: impl AsRef<Path>) -> io::Result<GedcomData>` reads and parses a GEDCOM file from disk
 
+## TUI and CLI (`tui`, `main`)
+
+* CLI entrypoint:
+  * Expects a single argument: `<path-to-gedcom-file>`
+  * Exits with an error message on missing/extra arguments or unreadable files
+* TUI display (`render`):
+  * Renders a bordered `Table` titled `People`
+  * Columns: `Given name`, `Surname`, `Gender`, `Date of birth`, `Date of death`
+  * Missing fields are rendered as empty strings
+* Navigation and exit (`handle_key`):
+  * `Down`: select next person
+  * `Up`: select previous person
+  * `q` or `Esc`: quit the application
+

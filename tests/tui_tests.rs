@@ -1,0 +1,125 @@
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use gedcom_viewer::gedcom::read_gedcom_file;
+use gedcom_viewer::tui::{App, parse_cli_path, render, run_event_loop};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+    let buffer = terminal.backend().buffer();
+    buffer
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>()
+}
+
+#[test]
+fn app_selection_and_key_handling() {
+    let mut empty = App::new(vec![]);
+    assert_eq!(empty.table_state.selected(), None);
+    empty.select_next();
+    empty.select_previous();
+    assert_eq!(empty.table_state.selected(), None);
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::new(data.individuals);
+
+    assert_eq!(app.table_state.selected(), Some(0));
+    app.handle_key(KeyEvent::from(KeyCode::Up));
+    assert_eq!(app.table_state.selected(), Some(0));
+
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    assert_eq!(app.table_state.selected(), Some(1));
+
+    app.handle_key(KeyEvent::from(KeyCode::Char('x')));
+    assert!(!app.should_quit);
+
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert!(app.should_quit);
+}
+
+#[test]
+fn parses_cli_path_arguments() {
+    assert_eq!(
+        parse_cli_path(["gedcom-viewer", "forest.ged"]),
+        Ok(PathBuf::from("forest.ged"))
+    );
+    assert!(parse_cli_path(["gedcom-viewer"]).is_err());
+    assert!(parse_cli_path(["gedcom-viewer", "a.ged", "b.ged"]).is_err());
+}
+
+#[test]
+fn renders_synthetic_forest_people_table() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::new(data.individuals);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+
+    let text = buffer_text(&terminal);
+    assert!(text.contains("People"));
+    assert!(text.contains("Given name"));
+    assert!(text.contains("Surname"));
+    assert!(text.contains("Gender"));
+    assert!(text.contains("Date of birth"));
+    assert!(text.contains("Date of death"));
+    assert!(text.contains("Arthur"));
+    assert!(text.contains("Pendelton"));
+    assert!(text.contains("14 MAY 1968"));
+    assert!(text.contains("Edward"));
+    assert!(text.contains("04 DEC 2012"));
+}
+
+#[test]
+fn run_event_loop_processes_events_until_quit() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::new(data.individuals);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    let mut release_key = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+    release_key.kind = KeyEventKind::Release;
+
+    let mut events = VecDeque::from([
+        Event::FocusGained,
+        Event::Key(release_key),
+        Event::Key(KeyEvent::from(KeyCode::Down)),
+        Event::Key(KeyEvent::from(KeyCode::Char('q'))),
+    ]);
+
+    run_event_loop(&mut terminal, &mut app, || {
+        Ok(events.pop_front().expect("unexpected event poll"))
+    })
+    .unwrap();
+
+    assert!(app.should_quit);
+    assert_eq!(app.table_state.selected(), Some(1));
+}
+
+#[test]
+fn run_event_loop_propagates_draw_error() {
+    struct FailingWriter;
+    impl std::io::Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("write failed"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("flush failed"))
+        }
+    }
+
+    let backend = ratatui::backend::CrosstermBackend::new(FailingWriter);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new(vec![]);
+
+    let err = run_event_loop(&mut terminal, &mut app, || unreachable!()).unwrap_err();
+    assert!(err.to_string().contains("write failed"));
+}
