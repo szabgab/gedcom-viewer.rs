@@ -47,5 +47,9 @@ Given name / Surname / Gender / Date of birth / Date of death.
 * Navigation and exit (`handle_key`):
   * `Down`: select next person
   * `Up`: select previous person
+  * `PageDown`: move selection down by one page of visible rows
+  * `PageUp`: move selection up by one page of visible rows
+  * `Home`: select the first person
+  * `End`: select the last person
   * `q` or `Esc`: quit the application
 

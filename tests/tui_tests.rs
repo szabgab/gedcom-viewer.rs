@@ -123,3 +123,41 @@ fn run_event_loop_propagates_draw_error() {
     let err = run_event_loop(&mut terminal, &mut app, || unreachable!()).unwrap_err();
     assert!(err.to_string().contains("write failed"));
 }
+
+#[test]
+fn page_up_page_down_home_and_end_navigation() {
+    let mut empty = App::new(vec![]);
+    empty.handle_key(KeyEvent::from(KeyCode::Home));
+    empty.handle_key(KeyEvent::from(KeyCode::End));
+    empty.handle_key(KeyEvent::from(KeyCode::PageDown));
+    empty.handle_key(KeyEvent::from(KeyCode::PageUp));
+    assert_eq!(empty.table_state.selected(), None);
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::new(data.individuals);
+
+    // Render into a 100x8 terminal: 8 - 3 = 5 visible rows per page.
+    let backend = TestBackend::new(100, 8);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    assert_eq!(app.page_size, 5);
+
+    app.handle_key(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table_state.selected(), Some(5));
+
+    app.handle_key(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table_state.selected(), Some(10));
+
+    app.handle_key(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table_state.selected(), Some(11));
+
+    app.handle_key(KeyEvent::from(KeyCode::PageUp));
+    assert_eq!(app.table_state.selected(), Some(6));
+
+    app.handle_key(KeyEvent::from(KeyCode::Home));
+    assert_eq!(app.table_state.selected(), Some(0));
+
+    app.handle_key(KeyEvent::from(KeyCode::End));
+    assert_eq!(app.table_state.selected(), Some(11));
+}

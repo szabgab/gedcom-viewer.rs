@@ -16,6 +16,8 @@ pub struct App {
     pub individuals: Vec<Individual>,
     /// Selection and scroll state for the table widget.
     pub table_state: TableState,
+    /// Number of visible data rows used for `PageUp` and `PageDown`.
+    pub page_size: usize,
     /// Set to `true` when the user requests to quit.
     pub should_quit: bool,
 }
@@ -30,32 +32,58 @@ impl App {
         Self {
             individuals,
             table_state,
+            page_size: 10,
             should_quit: false,
         }
     }
 
     /// Moves the selection to the next individual, clamping at the end.
     pub fn select_next(&mut self) {
-        if self.individuals.is_empty() {
-            return;
-        }
-        let next = self
-            .table_state
-            .selected()
-            .map_or(0, |i| (i + 1).min(self.individuals.len() - 1));
-        self.table_state.select(Some(next));
+        self.move_selection_by(1, true);
     }
 
     /// Moves the selection to the previous individual, clamping at the start.
     pub fn select_previous(&mut self) {
+        self.move_selection_by(1, false);
+    }
+
+    /// Moves the selection down by one page, clamping at the end.
+    pub fn select_page_down(&mut self) {
+        self.move_selection_by(self.page_size.max(1), true);
+    }
+
+    /// Moves the selection up by one page, clamping at the start.
+    pub fn select_page_up(&mut self) {
+        self.move_selection_by(self.page_size.max(1), false);
+    }
+
+    /// Moves the selection to the first individual.
+    pub fn select_first(&mut self) {
+        if !self.individuals.is_empty() {
+            self.table_state.select(Some(0));
+        }
+    }
+
+    /// Moves the selection to the last individual.
+    pub fn select_last(&mut self) {
+        if !self.individuals.is_empty() {
+            self.table_state.select(Some(self.individuals.len() - 1));
+        }
+    }
+
+    fn move_selection_by(&mut self, step: usize, forward: bool) {
         if self.individuals.is_empty() {
             return;
         }
-        let prev = self
-            .table_state
-            .selected()
-            .map_or(0, |i| i.saturating_sub(1));
-        self.table_state.select(Some(prev));
+        let max_index = self.individuals.len() - 1;
+        let next = self.table_state.selected().map_or(0, |i| {
+            if forward {
+                i.saturating_add(step).min(max_index)
+            } else {
+                i.saturating_sub(step)
+            }
+        });
+        self.table_state.select(Some(next));
     }
 
     /// Processes a key press event.
@@ -64,6 +92,10 @@ impl App {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
             KeyCode::Down => self.select_next(),
             KeyCode::Up => self.select_previous(),
+            KeyCode::PageDown => self.select_page_down(),
+            KeyCode::PageUp => self.select_page_up(),
+            KeyCode::Home => self.select_first(),
+            KeyCode::End => self.select_last(),
             _ => {}
         }
     }
@@ -88,6 +120,7 @@ where
 
 /// Renders the people table to the given Ratatui frame.
 pub fn render(frame: &mut Frame, app: &mut App) {
+    app.page_size = frame.area().height.saturating_sub(3).max(1) as usize;
     let header = Row::new([
         "Given name",
         "Surname",
