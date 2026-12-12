@@ -243,6 +243,18 @@ fn push_list_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &[Stri
     }
 }
 
+fn push_multiline_field<'a>(lines: &mut Vec<Line<'a>>, label: &'a str, values: &[String]) {
+    if !values.is_empty() {
+        lines.push(Line::from(Span::styled(
+            format!("{label}:"),
+            Style::default().add_modifier(Modifier::BOLD),
+        )));
+        for val in values {
+            lines.push(Line::from(Span::raw(format!("  {val}"))));
+        }
+    }
+}
+
 fn display_name(individuals: &[Individual], id: &str) -> String {
     let Some(person) = individuals.iter().find(|indi| indi.id == id) else {
         return id.to_string();
@@ -260,9 +272,9 @@ fn family_member_names(
     person_id: &str,
     individuals: &[Individual],
     families: &[Family],
-) -> String {
+) -> Vec<String> {
     let Some(fam) = families.iter().find(|f| f.id == fam_id) else {
-        return fam_id.to_string();
+        return vec![fam_id.to_string()];
     };
     let mut members = Vec::new();
     if let Some(husb) = &fam.husband
@@ -281,9 +293,9 @@ fn family_member_names(
         }
     }
     if members.is_empty() {
-        fam_id.to_string()
+        vec![fam_id.to_string()]
     } else {
-        members.join(", ")
+        members
     }
 }
 
@@ -293,12 +305,12 @@ fn render_details(frame: &mut Frame, app: &App) {
         let child_families: Vec<String> = person
             .famc
             .iter()
-            .map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
+            .flat_map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
             .collect();
         let spouse_families: Vec<String> = person
             .fams
             .iter()
-            .map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
+            .flat_map(|id| family_member_names(id, &person.id, &app.individuals, &app.families))
             .collect();
         push_optional_field(&mut lines, "ID", Some(person.id.as_str()));
         push_optional_field(&mut lines, "Full name", person.full_name.as_deref());
@@ -316,8 +328,8 @@ fn render_details(frame: &mut Frame, app: &App) {
         push_list_field(&mut lines, "Occupations", &person.occupations);
         push_list_field(&mut lines, "Residences", &person.residences);
         push_list_field(&mut lines, "Emails", &person.emails);
-        push_list_field(&mut lines, "Family (child)", &child_families);
-        push_list_field(&mut lines, "Family (spouse)", &spouse_families);
+        push_multiline_field(&mut lines, "Family (child)", &child_families);
+        push_multiline_field(&mut lines, "Family (spouse)", &spouse_families);
         for note in &person.notes {
             push_optional_field(&mut lines, "Note", Some(note.as_str()));
         }

@@ -213,6 +213,20 @@ fn enter_opens_person_details_and_esc_returns_to_list() {
     assert!(app.should_quit);
 }
 
+fn buffer_lines(terminal: &Terminal<TestBackend>) -> Vec<String> {
+    let buffer = terminal.backend().buffer();
+    let area = buffer.area;
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
 #[test]
 fn profile_page_shows_family_member_names() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
@@ -228,9 +242,14 @@ fn profile_page_shows_family_member_names() {
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| render(frame, &mut app)).unwrap();
 
-    let text = buffer_text(&terminal);
-    assert!(text.contains("Family (child): Arthur Pendelton, Clara Varga, Elena Pendelton"));
-    assert!(text.contains("Family (spouse): Nora Lindqvist, Oliver Pendelton"));
+    let lines = buffer_lines(&terminal);
+    assert!(lines.iter().any(|l| l.contains("Family (child):")));
+    assert!(lines.iter().any(|l| l.contains("  Arthur Pendelton")));
+    assert!(lines.iter().any(|l| l.contains("  Clara Varga")));
+    assert!(lines.iter().any(|l| l.contains("  Elena Pendelton")));
+    assert!(lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(lines.iter().any(|l| l.contains("  Nora Lindqvist")));
+    assert!(lines.iter().any(|l| l.contains("  Oliver Pendelton")));
 
     // Verify fallbacks: given-only, surname-only, nameless, unknown individual, and empty family.
     let edge_gedcom = parse_gedcom(
@@ -238,26 +257,31 @@ fn profile_page_shows_family_member_names() {
     );
     let mut edge_app = App::from_gedcom(edge_gedcom);
 
-    // Select @I2@ (Cher) -> Family (spouse): Doe, @I99@
+    // Select @I2@ (Cher) -> Family (spouse): Doe, @I99@ on separate lines
     edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
-    let cher_text = buffer_text(&terminal);
-    assert!(cher_text.contains("Family (spouse): Doe, @I99@"));
+    let cher_lines = buffer_lines(&terminal);
+    assert!(cher_lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(cher_lines.iter().any(|l| l.contains("  Doe")));
+    assert!(cher_lines.iter().any(|l| l.contains("  @I99@")));
 
     // Select @I3@ (nameless, sole member of @F2@) -> Family (spouse): @F2@
     edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
     edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
-    let sole_text = buffer_text(&terminal);
-    assert!(sole_text.contains("Family (spouse): @F2@"));
+    let sole_lines = buffer_lines(&terminal);
+    assert!(sole_lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(sole_lines.iter().any(|l| l.contains("  @F2@")));
 
     // Select @I1@ (husband of Cher) -> Family (spouse): Cher, @I99@
     edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
     edge_app.handle_key(KeyEvent::from(KeyCode::Home));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
-    let doe_text = buffer_text(&terminal);
-    assert!(doe_text.contains("Family (spouse): Cher, @I99@"));
+    let doe_lines = buffer_lines(&terminal);
+    assert!(doe_lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(doe_lines.iter().any(|l| l.contains("  Cher")));
+    assert!(doe_lines.iter().any(|l| l.contains("  @I99@")));
 }
