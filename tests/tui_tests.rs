@@ -724,12 +724,17 @@ fn pressing_enter_on_descendants_opens_descendants_list_view() {
     }
     assert_eq!(app.selected_relative, Some(3));
 
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    // Render while Descendants header (index 3) is selected, and while a relative (index 1) is selected.
+    app.selected_relative = Some(1);
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    app.selected_relative = Some(3);
+
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(app.view_mode, ViewMode::List);
     assert_eq!(app.filtered_indices(), vec![4, 0, 2, 3, 11]);
 
-    let backend = TestBackend::new(100, 20);
-    let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| render(frame, &mut app)).unwrap();
     let lines = buffer_lines(&terminal);
     assert!(
