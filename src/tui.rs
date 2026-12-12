@@ -267,7 +267,10 @@ impl App {
                 targets.push(DetailTarget::FamilyHeader);
                 targets.extend(family.into_iter().map(|e| DetailTarget::Person(e.id)));
             }
-            targets.extend(descendants.into_iter().map(|e| DetailTarget::Person(e.id)));
+            if !descendants.is_empty() {
+                targets.push(DetailTarget::DescendantsHeader);
+                targets.extend(descendants.into_iter().map(|e| DetailTarget::Person(e.id)));
+            }
             targets
         })
     }
@@ -328,7 +331,8 @@ impl App {
             return;
         };
         match target {
-            DetailTarget::FamilyHeader => self.open_family_list(),
+            DetailTarget::FamilyHeader => self.open_filtered_list(false),
+            DetailTarget::DescendantsHeader => self.open_filtered_list(true),
             DetailTarget::Person(id) => {
                 if let Some(target_idx) = self.individuals.iter().position(|p| &p.id == id) {
                     if let Some(current_idx) = self.detail_person_idx {
@@ -341,30 +345,40 @@ impl App {
         }
     }
 
-    fn open_family_list(&mut self) {
-        let Some(person) = self.selected_individual() else {
-            return;
-        };
-        let (mut family, spouse) = person_relatives(person, &self.individuals, &self.families);
-        family.extend(spouse);
-        let mut indices = Vec::new();
-        for entry in &family {
-            if let Some(idx) = self.individuals.iter().position(|p| p.id == entry.id)
-                && !indices.contains(&idx)
-            {
-                indices.push(idx);
+    fn open_filtered_list(&mut self, descendants_only: bool) {
+        if let Some(person) = self.selected_individual() {
+            let entries = if descendants_only {
+                collect_descendants(person, &self.individuals, &self.families)
+            } else {
+                let (mut family, spouse) =
+                    person_relatives(person, &self.individuals, &self.families);
+                family.extend(spouse);
+                family
+            };
+            let mut indices = Vec::new();
+            for entry in &entries {
+                if let Some(idx) = self.individuals.iter().position(|p| p.id == entry.id)
+                    && !indices.contains(&idx)
+                {
+                    indices.push(idx);
+                }
             }
+            let name = display_person_name(person);
+            let title = if descendants_only {
+                format!("The descendants of {name}")
+            } else {
+                format!("The family of {name}")
+            };
+            self.family_return_idx = self.detail_person_idx;
+            self.family_filter = Some((title, indices));
+            self.view_mode = ViewMode::List;
+            self.detail_scroll = 0;
+            self.selected_relative = None;
+            self.status_message = None;
+            self.search_active = false;
+            self.search_query.clear();
+            self.reset_selection_for_filter();
         }
-        let name = display_person_name(person);
-        self.family_return_idx = self.detail_person_idx;
-        self.family_filter = Some((name, indices));
-        self.view_mode = ViewMode::List;
-        self.detail_scroll = 0;
-        self.selected_relative = None;
-        self.status_message = None;
-        self.search_active = false;
-        self.search_query.clear();
-        self.reset_selection_for_filter();
     }
 
     fn go_back_in_history(&mut self) {
@@ -520,7 +534,7 @@ fn render_list(frame: &mut Frame, app: &mut App) {
     ];
 
     let title = match &app.family_filter {
-        Some((name, _)) => format!("The family of {name}"),
+        Some((title, _)) => title.clone(),
         None => "People".to_string(),
     };
 
@@ -541,6 +555,7 @@ fn render_list(frame: &mut Frame, app: &mut App) {
 
 enum DetailTarget {
     FamilyHeader,
+    DescendantsHeader,
     Person(String),
 }
 
@@ -795,7 +810,7 @@ fn build_detail_rows(
     push_list_row(&mut rows, "Residences", &person.residences);
     push_list_row(&mut rows, "Emails", &person.emails);
     push_relatives_rows(&mut rows, "Family", &family_members, Some(0), 1);
-    let descendants_base = if family_members.is_empty() {
+    let descendants_header_idx = if family_members.is_empty() {
         0
     } else {
         1 + family_members.len()
@@ -804,8 +819,8 @@ fn build_detail_rows(
         &mut rows,
         "Descendants",
         &descendants,
-        None,
-        descendants_base,
+        Some(descendants_header_idx),
+        descendants_header_idx + 1,
     );
     for note in &person.notes {
         push_optional_row(&mut rows, "Note", Some(note.clone()));

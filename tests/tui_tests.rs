@@ -707,3 +707,46 @@ fn pressing_enter_on_family_opens_family_list_view() {
     assert_eq!(app.detail_person_idx, Some(2));
     assert!(app.family_filter.is_none());
 }
+
+#[test]
+fn pressing_enter_on_descendants_opens_descendants_list_view() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/synthetic-forest.ged");
+    let data = read_gedcom_file(&path).unwrap();
+    let mut app = App::from_gedcom(data);
+
+    // Open Thomas Pendelton (index 9): Family has 2 members (Beatrice, Edward), so Descendants header is at index 3.
+    for _ in 0..9 {
+        app.handle_key(KeyEvent::from(KeyCode::Down));
+    }
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    for _ in 0..3 {
+        app.handle_key(KeyEvent::from(KeyCode::Down));
+    }
+    assert_eq!(app.selected_relative, Some(3));
+
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(app.view_mode, ViewMode::List);
+    assert_eq!(app.filtered_indices(), vec![4, 0, 2, 3, 11]);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| render(frame, &mut app)).unwrap();
+    let lines = buffer_lines(&terminal);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("The descendants of Thomas Pendelton"))
+    );
+    assert!(lines.iter().any(|l| l.contains("Edward")));
+    assert!(lines.iter().any(|l| l.contains("Arthur")));
+    assert!(lines.iter().any(|l| l.contains("Julian")));
+    assert!(lines.iter().any(|l| l.contains("Elena")));
+    assert!(lines.iter().any(|l| l.contains("Oliver")));
+    assert!(!lines.iter().any(|l| l.contains("Beatrice")));
+
+    // Esc returns from the descendants list back to Thomas's profile.
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.view_mode, ViewMode::Details);
+    assert_eq!(app.detail_person_idx, Some(9));
+    assert!(app.family_filter.is_none());
+}
