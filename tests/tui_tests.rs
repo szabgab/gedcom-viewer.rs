@@ -263,7 +263,9 @@ fn profile_page_shows_family_member_names() {
     terminal.draw(|frame| render(frame, &mut app)).unwrap();
 
     let lines = buffer_lines(&terminal);
-    assert!(lines.iter().any(|l| l.contains("Family (child):")));
+    assert!(lines.iter().any(|l| l.contains("Family:")));
+    assert!(!lines.iter().any(|l| l.contains("Family (child):")));
+    assert!(!lines.iter().any(|l| l.contains("Family (spouse):")));
     assert!(
         lines
             .iter()
@@ -275,7 +277,6 @@ fn profile_page_shows_family_member_names() {
             .iter()
             .any(|l| l.contains("  Sibling: Elena Pendelton"))
     );
-    assert!(lines.iter().any(|l| l.contains("Family (spouse):")));
     assert!(lines.iter().any(|l| l.contains("  Spouse: Nora Lindqvist")));
     assert!(
         lines
@@ -289,31 +290,31 @@ fn profile_page_shows_family_member_names() {
     );
     let mut edge_app = App::from_gedcom(edge_gedcom);
 
-    // Select @I2@ (Cher) -> Family (spouse): Spouse: Doe, Child: @I99@ on separate lines
+    // Select @I2@ (Cher) -> Family: Spouse: Doe, Child: @I99@ on separate lines
     edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
     let cher_lines = buffer_lines(&terminal);
-    assert!(cher_lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(cher_lines.iter().any(|l| l.contains("Family:")));
     assert!(cher_lines.iter().any(|l| l.contains("  Spouse: Doe")));
     assert!(cher_lines.iter().any(|l| l.contains("  Child: @I99@")));
 
-    // Select @I3@ (nameless, sole member of @F2@) -> Family (spouse): @F2@
+    // Select @I3@ (nameless, sole member of @F2@) -> Family: @F2@
     edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
     edge_app.handle_key(KeyEvent::from(KeyCode::Down));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
     let sole_lines = buffer_lines(&terminal);
-    assert!(sole_lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(sole_lines.iter().any(|l| l.contains("Family:")));
     assert!(sole_lines.iter().any(|l| l.contains("  @F2@")));
 
-    // Select @I1@ (husband of Cher) -> Family (spouse): Spouse: Cher, Child: @I99@
+    // Select @I1@ (husband of Cher) -> Family: Spouse: Cher, Child: @I99@
     edge_app.handle_key(KeyEvent::from(KeyCode::Esc));
     edge_app.handle_key(KeyEvent::from(KeyCode::Home));
     edge_app.handle_key(KeyEvent::from(KeyCode::Enter));
     terminal.draw(|frame| render(frame, &mut edge_app)).unwrap();
     let doe_lines = buffer_lines(&terminal);
-    assert!(doe_lines.iter().any(|l| l.contains("Family (spouse):")));
+    assert!(doe_lines.iter().any(|l| l.contains("Family:")));
     assert!(doe_lines.iter().any(|l| l.contains("  Spouse: Cher")));
     assert!(doe_lines.iter().any(|l| l.contains("  Child: @I99@")));
 

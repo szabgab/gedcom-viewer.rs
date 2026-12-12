@@ -60,8 +60,8 @@ Given name / Surname / Gender / Date of birth / Date of death.
     * When search is active or a search query is set, renders a `Search` input bar below the table and filters rows case-insensitively and diacritic-insensitively (via `deunicode`) by `given_name`, `surname`, or `full_name`
   * Detail view (`ViewMode::Details`):
     * Renders a bordered `Paragraph` titled `Person Details`
-    * Displays all populated fields of the selected `Individual` (`ID`, `Geni`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family (child)`, `Family (spouse)`, `Note`)
-    * `Family (child)` and `Family (spouse)` display each family member's role (`Father`, `Mother`, `Sibling`, `Spouse`, `Child`) and name on a separate indented line resolved from `Family` records (falling back to the family ID if unavailable)
+    * Displays all populated fields of the selected `Individual` (`ID`, `Geni`, `Full name`, `Prefix`, `Given name`, `Surname`, `Married name`, `Nickname`, `Gender`, `Birth date`, `Birth place`, `Death date`, `Death place`, `Burial date`, `Occupations`, `Residences`, `Emails`, `Family`, `Note`)
+    * `Family` merges `FAMC` and `FAMS` members into a single list displaying each family member's role (`Father`, `Mother`, `Sibling`, `Spouse`, `Child`), name, and list-page details (gender, birth date, death date when present) on a separate indented line resolved from `Family` records (falling back to the family ID if unavailable)
     * `Descendants` lists all descendants across generations (`Gen 1: <Name>`, `Gen 2: <Name>`, ...) resolved recursively from `FAMS` / `CHIL` links, and each descendant can be selected and opened with `Enter`
 * Navigation and exit (`handle_key`):
   * In list view: see [tui-list-keys.md](tui-list-keys.md) (embedded into the binary for the `h` help screen)

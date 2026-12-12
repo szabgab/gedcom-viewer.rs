@@ -672,7 +672,8 @@ fn build_detail_rows(
     families: &[Family],
 ) -> Vec<DetailRow> {
     let mut rows = Vec::new();
-    let (child_families, spouse_families) = person_relatives(person, individuals, families);
+    let (mut family_members, spouse_families) = person_relatives(person, individuals, families);
+    family_members.extend(spouse_families);
     let descendants = collect_descendants(person, individuals, families);
     push_optional_row(&mut rows, "ID", Some(person.id.clone()));
     push_optional_row(&mut rows, "Geni", person.geni_url());
@@ -691,19 +692,8 @@ fn build_detail_rows(
     push_list_row(&mut rows, "Occupations", &person.occupations);
     push_list_row(&mut rows, "Residences", &person.residences);
     push_list_row(&mut rows, "Emails", &person.emails);
-    push_relatives_rows(&mut rows, "Family (child)", &child_families, 0);
-    push_relatives_rows(
-        &mut rows,
-        "Family (spouse)",
-        &spouse_families,
-        child_families.len(),
-    );
-    push_relatives_rows(
-        &mut rows,
-        "Descendants",
-        &descendants,
-        child_families.len() + spouse_families.len(),
-    );
+    push_relatives_rows(&mut rows, "Family", &family_members, 0);
+    push_relatives_rows(&mut rows, "Descendants", &descendants, family_members.len());
     for note in &person.notes {
         push_optional_row(&mut rows, "Note", Some(note.clone()));
     }
